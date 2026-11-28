@@ -301,7 +301,7 @@ async function init() {
     asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
   ]);
   const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 } };
-  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, featherMoss });
+  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
   const water = makeLake(uniforms, sunDirection, sun.color);
   const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color);

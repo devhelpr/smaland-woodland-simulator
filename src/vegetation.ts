@@ -298,42 +298,53 @@ export function birchTexture() {
   return texture;
 }
 
-function boulderGeometry(seed = 0) {
-  const g = new THREE.IcosahedronGeometry(1, 3);
-  const p = g.attributes.position;
-  const keys: string[] = [];
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    keys.push([x, y, z].map(value => Math.round(value * 1000)).join(','));
-    const warp = .91 + noise(x * 2.1 + z * .85 + seed, y * 1.8 + z * 1.32) * .19 + noise(x * 5.3 + y * 1.6, z * 4.1 - seed) * .05;
-    p.setXYZ(i, x * warp, Math.sign(y) * Math.pow(Math.abs(y), .79) * warp, z * warp);
+function boulderGeometry(seed = 0, large = false) {
+  // The large erratics need a denser silhouette. The smaller rocks share one lighter mesh.
+  const geometry = new THREE.IcosahedronGeometry(1, large ? 9 : 4);
+  const positions = geometry.attributes.position;
+  const vertices: string[] = [];
+  const rounded = (value: number) => Math.sign(value) * Math.pow(Math.abs(value), .91);
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+    vertices.push([x, y, z].map(value => Math.round(value * 10000)).join(','));
+    const broad = noise(x * 1.19 + z * .54 + seed, y * 1.11 + z * .73);
+    const weathering = noise(x * 3.1 + y * 1.27 + seed, z * 2.8 - seed * .7);
+    const warp = .95 + broad * .12 + weathering * .025;
+    const shoulder = 1 + y * .12 + z * .065;
+    positions.setXYZ(i,
+      rounded(x) * warp * (shoulder + .045 * Math.sin(seed)) + y * .10,
+      rounded(y) * warp * (.94 + .05 * Math.cos(seed)) - (large ? .23 : .27),
+      rounded(z) * warp * (1 - y * .09) * (.94 + .05 * Math.cos(seed)));
   }
-  g.computeVertexNormals();
-  const normals = g.attributes.normal;
+
+  // Positions are duplicated along triangle and UV boundaries. Smooth across both.
+  geometry.computeVertexNormals();
+  const normals = geometry.attributes.normal;
   const sums = new Map<string, THREE.Vector3>();
   const face = new THREE.Vector3();
-  for (const [i, key] of keys.entries()) {
+  for (const [i, key] of vertices.entries()) {
     const normal = sums.get(key) ?? new THREE.Vector3();
     sums.set(key, normal.add(face.fromBufferAttribute(normals, i)));
   }
   for (const normal of sums.values()) normal.normalize();
-  for (const [i, key] of keys.entries()) {
-    face.fromBufferAttribute(normals, i).lerp(sums.get(key)!, .72).normalize();
-    normals.setXYZ(i, face.x, face.y, face.z);
+  for (const [i, key] of vertices.entries()) {
+    const normal = sums.get(key)!;
+    normals.setXYZ(i, normal.x, normal.y, normal.z);
   }
-  return g;
+  return geometry;
 }
 
-function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, uniforms: MaterialSettings, mossGrowth: { value: number }) {
-  const material = new THREE.MeshStandardMaterial({
-    map: rock.color, normalMap: rock.normal, roughnessMap: rock.roughness,
-    normalScale: new THREE.Vector2(.85, .85), roughness: .98,
-  });
-  material.onBeforeCompile = (shader) => {
+function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMaps, featherMoss: THREE.Texture,
+  uniforms: MaterialSettings, mossGrowth: { value: number }, contact: { rockMossScale: { value: number }; rockSoilTint: { value: THREE.Color }; rockMossTint: { value: THREE.Color } }) {
+  const material = new THREE.MeshStandardMaterial({ roughness: .98 });
+  material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
-      mossGrowth, rockMoss: uniforms.moss, rockMossColor: { value: moss.color },
-      rockFeatherMoss: { value: featherMoss },
+      ...contact,
+      rockMoss: uniforms.moss, rockAutumn: uniforms.autumn, mossGrowth,
+      graniteColor: { value: rock.color }, graniteNormal: { value: rock.normal }, graniteRough: { value: rock.roughness },
+      rockMossColor: { value: moss.color }, rockFeatherMoss: { value: featherMoss },
       rockMossNormal: { value: moss.normal }, rockMossRough: { value: moss.roughness },
+      contactSoil: { value: floor.color },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vStoneWorld, vStoneLocal, vStoneNormal;')
@@ -347,8 +358,10 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THRE
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
-        uniform float rockMoss, mossGrowth;
-        uniform sampler2D rockMossColor, rockFeatherMoss, rockMossNormal, rockMossRough;
+        uniform float rockMoss, rockAutumn, mossGrowth, rockMossScale;
+        uniform vec3 rockSoilTint, rockMossTint;
+        uniform sampler2D graniteColor, graniteNormal, graniteRough;
+        uniform sampler2D rockMossColor, rockFeatherMoss, rockMossNormal, rockMossRough, contactSoil;
         ${surfaceNoiseGLSL}
       `)
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
@@ -356,35 +369,56 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THRE
           return texture2D(image,p.zy).rgb*weights.x + texture2D(image,p.xz).rgb*weights.y
             + texture2D(image,p.xy).rgb*weights.z;
         }
-        vec3 rockNormal(sampler2D image, vec2 uv, vec3 position, vec3 normal) {
+        mat3 rockTangentFrame(vec3 position, vec3 normal, vec2 uv) {
+          vec3 dx = dFdx(position), dy = dFdy(position);
+          vec2 ux = dFdx(uv), uy = dFdy(uv);
+          vec3 tangent = cross(dy, normal) * ux.x + cross(normal, dx) * uy.x;
+          vec3 bitangent = cross(dy, normal) * ux.y + cross(normal, dx) * uy.y;
+          float magnitude = max(dot(tangent,tangent), dot(bitangent,bitangent));
+          float inv = magnitude > 0.0 ? inversesqrt(magnitude) : 0.0;
+          return mat3(tangent * inv, bitangent * inv, normal);
+        }
+        vec3 rockNormal(sampler2D image, vec2 uv, vec3 position, vec3 normal, float strength) {
           vec3 relief = texture2D(image, uv).xyz * 2.0 - 1.0;
-          relief.xy *= .75;
-          return getTangentFrame(position, normal, uv) * relief;
+          relief.xy *= strength;
+          return rockTangentFrame(position, normal, uv) * relief;
+        }
+        vec3 rockRelief(sampler2D image, vec3 p, vec3 weights, vec3 normal, float strength) {
+          return rockNormal(image, p.zy, -vViewPosition, normal, strength)*weights.x
+            + rockNormal(image, p.xz, -vViewPosition, normal, strength)*weights.y
+            + rockNormal(image, p.xy, -vViewPosition, normal, strength)*weights.z;
         }
       `)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 mossPoint = vStoneWorld * vec3(1.07,1.07,-1.07);
-        vec3 stoneNormal = normalize(vStoneNormal);
-        vec3 weights = pow(abs(stoneNormal),vec3(5.0));
+      .replace('#include <map_fragment>', `
+        vec3 grain = vStoneWorld * vec3(.81, .81, -.81);
+        vec3 mossPoint = vStoneWorld * vec3(.96, .96, -.96) * rockMossScale;
+        vec3 weights = pow(abs(normalize(vStoneNormal)),vec3(4.0));
         weights /= dot(weights,vec3(1.0));
-        float mossBreakup = surfaceNoise(mossPoint.xz * 2.9)*.64 + surfaceNoise(vStoneWorld.xy * 7.2)*.36;
+        vec2 p = vStoneWorld.xz;
+        float damp = surfaceNoise(p*.23 + vec2(8.0, 3.0));
+        float breakup = surfaceNoise(p * 2.9)*.65 + surfaceNoise(vStoneWorld.xy * 7.2)*.35;
+        // Local y=0 follows the ground tangent at each rock's buried origin.
+        float contact = 1.0 - smoothstep(-.035, .34, vStoneLocal.y + .23*(breakup-.48));
         float mossAmount = rockMoss * mossGrowth;
-        float mossCoverage = smoothstep(.32,.78,vStoneLocal.y*.62 + mossBreakup*.67 + (mossAmount-.72)*.91)
-          * smoothstep(.0,.28,mossAmount);
+        float topMoss = smoothstep(.36, .81, vStoneLocal.y*.60 + breakup*.61 + (mossAmount-.72)*.86);
+        float footMoss = smoothstep(.28, .71, breakup*.68 + damp*.34 + (mossAmount-.55)*.54);
+        float mossCoverage = mix(topMoss, footMoss, contact) * smoothstep(.0,.28,mossAmount);
+        vec3 stone = diffuseColor.rgb * rockLayer(graniteColor, grain, weights) * mix(.78,.96,breakup);
+        vec3 soil = texture2D(contactSoil, p * vec2(.68,-.68)).rgb * rockSoilTint;
+        soil *= mix(vec3(1.0), vec3(1.26,.89,.62), rockAutumn);
         vec3 mossRgb = mix(rockLayer(rockMossColor, mossPoint, weights),
-          rockLayer(rockFeatherMoss, mossPoint*.77, weights), .71) * vec3(1.38,1.28,1.06);
-        diffuseColor.rgb = mix(diffuseColor.rgb * .86, mossRgb, mossCoverage);
+          rockLayer(rockFeatherMoss, mossPoint*.77, weights) * vec3(1.36,1.31,1.16), .79) * rockMossTint;
+        diffuseColor.rgb = mix(mix(stone, soil * mix(.72,1.02,damp), contact*.91), mossRgb, mossCoverage);
       `)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, rockLayer(rockMossRough, mossPoint, weights).g, mossCoverage);
+      .replace('#include <roughnessmap_fragment>', `
+        float roughnessFactor = mix(rockLayer(graniteRough, grain, weights).g, .96, contact);
+        roughnessFactor = clamp(mix(roughnessFactor, rockLayer(rockMossRough, mossPoint, weights).g, mossCoverage), .52, .98);
       `)
       .replace('#include <normal_fragment_maps>', `
-        vec3 graniteNormal = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
-        graniteNormal.xy *= normalScale;
-        vec3 mossBump = rockNormal(rockMossNormal, mossPoint.zy, -vViewPosition, normal)*weights.x
-          + rockNormal(rockMossNormal, mossPoint.xz, -vViewPosition, normal)*weights.y
-          + rockNormal(rockMossNormal, mossPoint.xy, -vViewPosition, normal)*weights.z;
-        normal = normalize(mix(tbn * graniteNormal, mossBump, mossCoverage));
+        float detail = 1.0 - smoothstep(15.0, 53.0, length(vViewPosition));
+        vec3 stoneRelief = rockRelief(graniteNormal, grain, weights, normal, .50 * detail * (1.0 - .60*contact));
+        vec3 mossRelief = rockRelief(rockMossNormal, mossPoint, weights, normal, .63 * detail);
+        normal = normalize(mix(stoneRelief, mossRelief, mossCoverage));
       `);
   };
   return material;
@@ -416,12 +450,22 @@ function lowPlantGeometry(kind: AssetKind) {
 
 interface Batch { mesh: THREE.InstancedMesh; entries: Specimen[]; scale: ReturnType<typeof makeInstanceScale>; }
 
-function batch(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, entries: Specimen[], shadows: boolean) {
+function batch(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, entries: Specimen[], shadows: boolean, groundAligned = false) {
+  const up = new THREE.Vector3(0, 1, 0);
+  const normal = new THREE.Vector3();
+  const tilt = new THREE.Quaternion();
   entries.sort((a, b) => a.rank - b.rank);
   const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
   for (const [index, entry] of entries.entries()) {
     dummy.position.set(entry.x, entry.y, entry.z);
     dummy.rotation.set(0, entry.rotation, 0);
+    if (groundAligned) {
+      const { x, z } = entry;
+      const dx = heightAt(x + .3, z) - heightAt(x - .3, z);
+      const dz = heightAt(x, z + .3) - heightAt(x, z - .3);
+      normal.set(-dx, .6, -dz).normalize();
+      dummy.quaternion.premultiply(tilt.setFromUnitVectors(up, normal));
+    }
     dummy.scale.set(entry.size * entry.width, entry.size, entry.size * entry.width);
     dummy.updateMatrix();
     mesh.setMatrixAt(index, dummy.matrix);
@@ -451,6 +495,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   birch: SurfaceMaps;
   rock: SurfaceMaps;
   moss: SurfaceMaps;
+  floor: SurfaceMaps;
   featherMoss: THREE.Texture;
 }) {
   const group = new THREE.Group();
@@ -535,7 +580,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     map: maps.birch.color, normalMap: maps.birch.normal, roughnessMap: maps.birch.roughness,
     normalScale: new THREE.Vector2(.65, .65), roughness: .95,
   });
-  const rockMat = boulderMaterial(maps.rock, maps.moss, maps.featherMoss, uniforms, mossGrowth);
+  const contact = {
+    rockMossScale: { value: 1 }, rockSoilTint: { value: new THREE.Color() }, rockMossTint: { value: new THREE.Color() },
+  };
+  const rockMat = boulderMaterial(maps.rock, maps.moss, maps.floor, maps.featherMoss, uniforms, mossGrowth, contact);
   const rock = boulderGeometry();
 
   for (let i = 0; i < 740; i++) {
@@ -543,7 +591,6 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     if (pathDistance(x, z) < 1.67 || lakeRatio(x, z) < 1.014 || keepClear(x,z)) continue;
     const size = .075 + Math.pow(rng(), 4.0) * 1.6;
     const entry = specimen(x, z, size, 0, 1.14 + rng() * .67);
-    entry.y -= size * .28;
     rockSpecs.push(entry);
     if (size > .58) addObstacle(x, z, size * 1.1, 0, 'stone');
   }
@@ -557,7 +604,6 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     [30, -25, .93, 1.92], [29, -30, .77, 1.69], [19, -42, .69, 1.27], [6, -39, .41, 1.57],
   ]) {
     const stone = specimen(x, z, size, 0, width);
-    stone.y -= size * .28;
     rockSpecs.push(stone);
     addObstacle(x, z, size * width * .75, 0, 'stone');
   }
@@ -572,7 +618,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       if (pathDistance(x, z) < .85) continue;
       const size = .033 + bankRng() ** 2.6 * .24;
       rockSpecs.push({
-        x, z, y: heightAt(x, z) - size * .39, size, width: 1.05 + bankRng() * .95,
+        x, z, y: heightAt(x, z) - size * .10, size, width: 1.05 + bankRng() * .95,
         rank: 0, rotation: bankRng() * TAU, tone: .72 + bankRng() * .33,
       });
     }
@@ -583,14 +629,14 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     if (pathDistance(x, z) > 2.4 && lakeRatio(x, z) > 1.1) branchSpecs.push(specimen(x, z, .27 + rng() * 1.05, 0));
   }
   branchSpecs.push(specimen(8.4, 7.2, 1.48, 0));
-  const stones = batch(group, rock, rockMat, rockSpecs, true);
+  const stones = batch(group, rock, rockMat, rockSpecs, true, true);
   const boulders: Batch[] = [];
   for (let variant = 0; variant < 3; variant++) {
     const entries = erratics.filter((_,index) => index % 3 === variant).map((b,index) => {
       addObstacle(b.x,b.z,b.size*b.width*.80,0,'boulder');
-      return { ...b, y: heightAt(b.x,b.z) - b.size*.16, rank: 0, rotation: 2.3*index + variant, tone: .90 };
+      return { ...b, y: heightAt(b.x,b.z), rank: 0, rotation: 2.3*index + variant, tone: .90 };
     });
-    boulders.push(batch(group, boulderGeometry(variant*5.7 + 3), rockMat, entries, true));
+    boulders.push(batch(group, boulderGeometry(variant*5.7 + 3, true), rockMat, entries, true, true));
   }
   batch(group, tube(new THREE.Vector3(-1.5, .10, .07), new THREE.Vector3(1.0, .15, .09), .16, .075, 7), trunks, branchSpecs, true);
   const stumps = branchSpecs.filter((_, i) => i % 3 === 1);
@@ -745,7 +791,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       if (pathDistance(x,z) < 1.5 || keepClear(x,z)) continue;
       const size = .08+local()**3*2.0;
       const stone = make(x,z,size,0,1.12+local()*.65);
-      stones.push({ ...stone,y: stone.y-size*.26 });
+      stones.push({ ...stone, y: heightAt(x, z) });
       if (size > .56) obstacles.push({ x,z,radius: size*stone.width*.77,rank: 0,kind: 'stone' });
     }
     for (let i = 0; i < 350; i++) {
@@ -756,7 +802,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const plant = make(x,z,.22+local()*.65,local());
       plantEntries[kind].push({ ...plant,y: plant.y+.07 });
     }
-    const rockBatch = batch(zone,rock,rockMat,stones,true);
+    const rockBatch = batch(zone,rock,rockMat,stones,true,true);
     rockBatch.scale(assets.stoneSize / 100);
     return {
       zone,stones: rockBatch,centerX: (minX+maxX)*.5,centerZ: (minZ+maxZ)*.5,obstacles,distant: true,
@@ -912,6 +958,9 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         }
       }
       mossGrowth.value = values.rockMoss / 100;
+      contact.rockMossScale.value = 100 / values.mossTextureScale;
+      contact.rockSoilTint.value.set(values.soilTint);
+      contact.rockMossTint.value.set(values.mossTint);
       rockMat.color.set(values.stoneTint);
       for (const [i, { mat }] of plantParts.entries()) mat.color.set(values[plantKeys[i][3]]);
       plantParts[3].mat.color.multiply(color.set(values.mossTint));
