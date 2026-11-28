@@ -24,11 +24,13 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 
 ## Asseteditor
 
-Open **Assets** en kies **Lucht**, **Bomen**, **Rotsen**, **Bosbodem**, **Water** of **Houtwerk**. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
+Open **Assets** en kies een categorie. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
+
+In **Takken** bewerk je de lengte, dikte en hoek en het aantal takkransen en takken per krans. In **Blad & naalden** stel je voor sparren, dennen en berken apart de afmetingen en dichtheid in. Hier staan ook windbeweging en herfstbladstrooisel. In **Ondergroei** stel je varens, bosbessenstruiken, gras, mosplukken en riet afzonderlijk af. Gebruik de schuifregelaar of vul de waarde direct in.
 
 Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer laad je een opgeslagen variant. Om een nieuwe variant te bewaren, gebruik je een nieuwe naam. **Herstel standaard** laadt de oorspronkelijke assets en bewaart je opgeslagen sets in deze browser.
 
-**Exporteer set** downloadt alle assetinstellingen als een JSON-recept. Onder de actieve categorie kun je ook alleen die categorie exporteren. **Importeren** past een set direct toe en voegt die toe aan je sets. Een los categorie-recept past alleen de bijbehorende instellingen aan.
+**Exporteer set** downloadt alle assetinstellingen als een JSON-recept. Onder de actieve categorie kun je ook alleen die categorie exporteren. **Importeren** past een set direct toe en voegt die toe aan je sets. Een los categorie-recept past alleen de bijbehorende instellingen aan. Bestaande sets en JSON-recepten blijven bruikbaar. Nieuwe velden krijgen daarbij de standaardwaarde.
 
 ## Opbouw
 

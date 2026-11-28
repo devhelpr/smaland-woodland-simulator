@@ -151,9 +151,8 @@ export function makeForestFloor() {
     const size = tall ? .27 + rng() * .73 : .11 + rng() * .27;
     reeds.push(makeDetail(x, z, size, straw.clone().lerp(dry, rng())));
   }
-  const reedMesh = scatter(reedGeometry(), new THREE.MeshStandardMaterial({
-    side: THREE.DoubleSide, vertexColors: true, roughness: .95,
-  }), reeds);
+  const reedMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: .95 });
+  const reedMesh = scatter(reedGeometry(), reedMaterial, reeds);
   group.add(reedMesh);
 
   const litter: Detail[] = [];
@@ -164,19 +163,30 @@ export function makeForestFloor() {
     if (lakeRatio(x, z) < 1.01 || Math.abs(x) > WORLD_SIZE / 2 - 1 || noise(x * .105, z * .105) < -.34) continue;
     litter.push(makeDetail(x, z, .045 + rng() * .080, autumnColors[Math.floor(rng()*autumnColors.length)]));
   }
-  const leafMesh = scatter(leafGeometry(), new THREE.MeshStandardMaterial({
-    side: THREE.DoubleSide, roughness: .9,
-  }), litter);
+  const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .9 });
+  const leafMesh = scatter(leafGeometry(), litterMaterial, litter);
   group.add(leafMesh);
   const scaleFungi = fungi.map(makeInstanceScale);
   const scaleReeds = makeInstanceScale(reedMesh);
+  const scaleLitter = makeInstanceScale(leafMesh);
+  let reedsFromLandscape = 1, reedsFromAssets = 1;
+
+  function updateReedCount() {
+    reedMesh.count = Math.round(reeds.length * Math.min(1, reedsFromLandscape * reedsFromAssets));
+  }
 
   return {
     group,
     setAssets(assets: AssetSettings) {
       const size = assets.mushroomSize / 100;
       scaleFungi.forEach((scale, index) => scale(index % 2 === 0 ? size * assets.mushroomCap / 100 : size, size));
-      scaleReeds(1, assets.reedHeight / 100);
+      scaleReeds(assets.reedWidth / 100, assets.reedHeight / 100);
+      reedsFromAssets = assets.reedDensity / 100;
+      reedMaterial.color.set(assets.reedTint);
+      updateReedCount();
+      scaleLitter(assets.litterSize / 100);
+      leafMesh.count = Math.round(litter.length * assets.litterDensity / 100);
+      litterMaterial.color.set(assets.litterTint);
       capMaterial.color.set(assets.mushroomTint);
     },
     apply(autumn: boolean, density: number) {
@@ -186,7 +196,8 @@ export function makeForestFloor() {
         const count = firstHidden < 0 ? entries.length : firstHidden;
         fungi[i * 2].count = fungi[i * 2 + 1].count = count;
       }
-      reedMesh.count = Math.round(reeds.length * (.53 + density * .47));
+      reedsFromLandscape = .53 + density * .47;
+      updateReedCount();
       leafMesh.visible = autumn;
     },
   };

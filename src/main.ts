@@ -303,15 +303,14 @@ async function init() {
   applyAssets = assets => {
     skydome.setAssets(assets);
     ground.setAssets(assets);
-    forest.setAssets(assets);
+    const { shadowChanged, plantDensityChanged } = forest.setAssets(assets);
     forestFloor.setAssets(assets);
     water.setAssets(assets);
     structures.setAssets(assets);
-    if (shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
+    if (plantDensityChanged) detailDirty = true;
+    if (shadowChanged || shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
     appliedAssets = assets;
   };
-  applyAssets(assetEditor.values);
-
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
   const player = { x: 0, z: 0, feet: 0 };
@@ -323,6 +322,7 @@ async function init() {
   let detailDistance = 39;
   let reflectionSize = 960;
   let detailDirty = true;
+  applyAssets(assetEditor.values);
   let previousDetailX = Infinity, previousDetailZ = Infinity;
   let previousTerrainX = Infinity, previousTerrainZ = Infinity;
   let previousShadowX = Infinity, previousShadowZ = Infinity;

@@ -155,6 +155,12 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
 #asset-panel #asset-save button:hover { color: #222a18; background: #e5ecba; }
 #asset-fields { display: grid; gap: 7px; }
 .asset-field { margin-top: 0; }
+#asset-fields h3 { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--rim); font-size: 13px; color: var(--accent); }
+.asset-number { display: flex; align-items: center; gap: 3px; color: var(--accent); font-size: 12px; }
+.setting .asset-number input {
+  grid-column: auto; width: 51px; height: 24px; padding: 2px 4px; text-align: right; cursor: text;
+  border: 1px solid var(--rim); border-radius: 5px; background: #181f17; color: inherit; font: inherit;
+}
 .asset-color input { grid-column: 2; width: 38px; height: 28px; padding: 2px; border: 1px solid var(--rim); border-radius: 6px; }
 #asset-export-group { margin: 13px 0; width: 100%; }
 @media (max-width: 420px) {

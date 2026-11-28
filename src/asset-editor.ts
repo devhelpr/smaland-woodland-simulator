@@ -1,5 +1,5 @@
 import {
-  assetFilename, assetGroups, assetName, assetSetFormat, defaultAssets, readAssetFile,
+  assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, readAssetFile,
   readAssetValues, sameAssets, singleAssetFormat, type AssetSettings, type AssetSet,
 } from './assets';
 
@@ -7,21 +7,23 @@ const storageKey = 'smaland.asset-editor.v1';
 const defaults: AssetSet = { id: 'default', name: 'Standaard', values: defaultAssets };
 
 function load() {
-  const fallback = { sets: [] as AssetSet[], id: defaults.id, draft: { ...defaultAssets }, name: '' };
+  const fallback = { version: assetVersion, sets: [] as AssetSet[], id: defaults.id, draft: { ...defaultAssets }, name: '' };
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (!raw || !Array.isArray(raw.sets)) return fallback;
+    const legacy = raw.version === undefined;
+    if (!legacy && raw.version !== assetVersion) return fallback;
     const sets: AssetSet[] = [];
     for (const item of raw.sets) {
       const name = assetName(item?.name);
-      const values = readAssetValues(item?.values);
+      const values = readAssetValues(item?.values, undefined, legacy);
       if (name && typeof item?.id === 'string' && item.id !== defaults.id && values && !sets.some(set => set.id === item.id)) {
         sets.push({ id: item.id, name, values: { ...defaultAssets, ...values } });
       }
     }
     const active = sets.find(set => set.id === raw.id) ?? defaults;
-    const draft = { ...active.values, ...readAssetValues(raw.draft) };
-    return { sets, id: active.id, draft, name: assetName(raw.name) };
+    const draft = { ...active.values, ...readAssetValues(raw.draft, undefined, legacy) };
+    return { version: assetVersion, sets, id: active.id, draft, name: assetName(raw.name) };
   } catch {
     return fallback;
   }
@@ -145,37 +147,26 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       button.setAttribute('aria-pressed', String(button.value === group.id));
     }
     exportGroup.textContent = 'Exporteer · ' + group.label;
-    fields.replaceChildren(...group.fields.map(field => {
+    const controls: HTMLElement[] = [];
+    for (const field of group.fields) {
+      if (field.section) {
+        const heading = document.createElement('h3');
+        heading.textContent = field.section;
+        controls.push(heading);
+      }
       const row = document.createElement('div');
       row.className = 'setting asset-field';
       const input = document.createElement('input');
       input.id = 'asset-' + field.key;
       input.type = field.type;
+      input.value = String(state.draft[field.key]);
       const label = document.createElement('label');
       label.htmlFor = input.id;
       label.textContent = field.label;
-      const output = document.createElement('output');
-      output.htmlFor.add(input.id);
-      if (field.type === 'range') {
-        input.min = String(field.min);
-        input.max = String(field.max);
-        input.step = '1';
-        row.append(label, output, input);
-      } else {
-        row.classList.add('asset-color');
-        row.append(label, input);
-      }
-      input.value = String(state.draft[field.key]);
-      const sync = () => {
-        if (field.type === 'range') {
-          output.value = input.value + field.unit;
-          input.style.setProperty('--fill', (input.valueAsNumber - field.min) * 100 / (field.max - field.min) + '%');
-        }
-      };
-      sync();
-      input.addEventListener('input', () => {
-        state.draft = { ...state.draft, [field.key]: field.type === 'range' ? input.valueAsNumber : input.value };
-        sync();
+
+      function update(value: number | string) {
+        if (value === state.draft[field.key]) return;
+        state.draft = { ...state.draft, [field.key]: value };
         refreshChoice();
         if (pendingFrame) return;
         pendingFrame = requestAnimationFrame(() => {
@@ -183,9 +174,48 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
           apply(state.draft);
           persist();
         });
-      });
-      return row;
-    }));
+      }
+      if (field.type === 'range') {
+        const exact = document.createElement('input');
+        exact.type = 'number';
+        exact.setAttribute('aria-label', [label.textContent, field.unit].filter(Boolean).join(' '));
+        for (const control of [input, exact]) {
+          control.min = String(field.min);
+          control.max = String(field.max);
+          control.step = '1';
+          control.value = String(state.draft[field.key]);
+        }
+        const number = document.createElement('span');
+        number.className = 'asset-number';
+        number.append(exact, field.unit);
+        row.append(label, number, input);
+        const syncSlider = () => input.style.setProperty('--fill',
+          (input.valueAsNumber - field.min) * 100 / (field.max - field.min) + '%');
+        syncSlider();
+        input.addEventListener('input', () => {
+          exact.value = input.value;
+          syncSlider();
+          update(input.valueAsNumber);
+        });
+        exact.addEventListener('change', () => {
+          const value = Number.isFinite(exact.valueAsNumber)
+            ? Math.max(field.min, Math.min(field.max, Math.round(exact.valueAsNumber)))
+            : state.draft[field.key];
+          input.value = exact.value = String(value);
+          syncSlider();
+          update(value);
+        });
+        exact.addEventListener('keydown', event => {
+          if (event.key === 'Enter') exact.blur();
+        });
+      } else {
+        row.classList.add('asset-color');
+        row.append(label, input);
+        input.addEventListener('input', () => update(input.value));
+      }
+      controls.push(row);
+    }
+    fields.replaceChildren(...controls);
   }
 
   for (const candidate of assetGroups) {
@@ -234,14 +264,14 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
   find('asset-reset').addEventListener('click', () => select(defaults, 'Standaardassets hersteld.'));
   find('asset-export').addEventListener('click', () => {
     const name = assetName(nameInput.value) || active().name;
-    download(name, { format: assetSetFormat, version: 1, name, values: state.draft });
+    download(name, { format: assetSetFormat, version: assetVersion, name, values: state.draft });
     status.textContent = 'Set geëxporteerd · ' + name;
   });
   exportGroup.addEventListener('click', () => {
     const suffix = ' · ' + group.label;
     const name = (assetName(nameInput.value) || active().name).slice(0, 60 - suffix.length) + suffix;
     const values = Object.fromEntries(group.fields.map(({ key }) => [key, state.draft[key]]));
-    download(name, { format: singleAssetFormat, version: 1, name, category: group.id, values });
+    download(name, { format: singleAssetFormat, version: assetVersion, name, category: group.id, values });
     status.textContent = 'Asset geëxporteerd · ' + group.label;
   });
   find('asset-import').addEventListener('click', () => file.click());
