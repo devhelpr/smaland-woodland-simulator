@@ -40,8 +40,9 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .setting-section { padding: 12px 0; border-bottom: 1px solid var(--rim); }
 .setting-section h3, .graphics label { display: flex; align-items: center; gap: 8px; margin: 0 0 11px; font-size: 14px; font-weight: 650; }
 .setting-section h3 svg, .graphics label svg { width: 15px; height: 15px; color: var(--accent); }
-.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.presets button { display: grid; justify-items: center; gap: 6px; border: 1px solid var(--rim); background: #272e25; padding: 8px 3px; border-radius: 7px; font-size: 12px; color: #d1d5c9; }
+.presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.presets button { display: flex; align-items: center; gap: 8px; border: 1px solid var(--rim); background: #272e25; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: #d1d5c9; }
+.presets button svg { width: 16px; height: 16px; }
 .presets button[aria-pressed="true"], .presets button:hover { border-color: #d5df9b68; color: var(--accent); background: #353d2b; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin-top: 7px; font-size: 14px; }
 .setting label { color: #d8dcd0; }

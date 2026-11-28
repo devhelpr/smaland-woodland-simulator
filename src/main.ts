@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { configureTexture, heightAt, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
 import { birchTexture, makeVegetation } from './vegetation';
+import { makeSky, type SkyPalette } from './sky';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
@@ -14,6 +15,7 @@ const icons: Record<string, string> = {
   minimize: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
   sliders: '<path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
   sunrise: '<path d="M3 18h18M5 22h14M7 18a5 5 0 0 1 10 0M12 3v5m-8 4 2 2m12 0 2-2"/>',
+  sunset: '<path d="M3 18h18M6 21h12M8 18a4 4 0 0 1 8 0M12 3v5m-2-2 2 2 2-2M5 10l2 2m12-2-2 2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 1 1 .9-8.9 5.5 5.5 0 0 1 10.6 1.6A3.7 3.7 0 0 1 18 18Z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -47,13 +49,38 @@ const touchControls = element('touch-controls');
 const coarse = matchMedia('(pointer: coarse)');
 
 type Quality = 'low' | 'balanced' | 'high';
-const weather = {
-  morning: { sun: 29, light: 69, fog: 35, wind: 26, sky: '#abb8a7', tint: '#ffdba6' },
-  day: { sun: 62, light: 87, fog: 15, wind: 34, sky: '#c6d1bd', tint: '#fff2c9' },
-  overcast: { sun: 46, light: 22, fog: 48, wind: 57, sky: '#a2ada7', tint: '#d8e4ee' },
-} as const;
-type Preset = keyof typeof weather;
-const defaults = { sun: 29, light: 69, fog: 35, wind: 26, trees: 66, moss: 75, plants: 68 };
+type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast';
+interface WeatherPreset {
+  settings: { sun: number; light: number; fog: number; clouds: number; wind: number };
+  azimuth: number;
+  mist: string;
+  sunlight: string;
+  ambient: number;
+  palette: SkyPalette;
+}
+const weather: Record<Preset, WeatherPreset> = {
+  morning: {
+    settings: { sun: 29, light: 69, fog: 35, clouds: 51, wind: 26 },
+    azimuth: 2.61, mist: '#abb8a7', sunlight: '#ffdba6', ambient: 1.49,
+    palette: { horizon: '#c6ceba', zenith: '#669ac4', glow: '#ffd29c', cloudLight: '#eae8dd', cloudShadow: '#8298ad' },
+  },
+  day: {
+    settings: { sun: 62, light: 87, fog: 15, clouds: 40, wind: 34 },
+    azimuth: 2.61, mist: '#c6d1bd', sunlight: '#fff2c9', ambient: 1.49,
+    palette: { horizon: '#cfdbd6', zenith: '#3979bd', glow: '#fff3d6', cloudLight: '#fffcf4', cloudShadow: '#90a0b5' },
+  },
+  goldenHour: {
+    settings: { sun: 11, light: 88, fog: 24, clouds: 56, wind: 19 },
+    azimuth: 2.89, mist: '#cab394', sunlight: '#ffc279', ambient: 1.37,
+    palette: { horizon: '#e7ba8b', zenith: '#557ca4', glow: '#ffac56', cloudLight: '#ffe2be', cloudShadow: '#8b859c' },
+  },
+  overcast: {
+    settings: { sun: 46, light: 22, fog: 48, clouds: 90, wind: 57 },
+    azimuth: 2.61, mist: '#a2ada7', sunlight: '#d8e4ee', ambient: 1.91,
+    palette: { horizon: '#bcc7c5', zenith: '#8295a4', glow: '#e0e8ed', cloudLight: '#e1e5e7', cloudShadow: '#8997a6' },
+  },
+};
+const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68 };
 type Setting = keyof typeof defaults;
 const config = { ...defaults };
 let preset: Preset = 'morning';
@@ -63,6 +90,7 @@ const fields: { key: Setting; label: string; min: number; max: number; suffix: s
   { key: 'sun', label: 'Zonhoogte', min: 5, max: 75, suffix: '°' },
   { key: 'light', label: 'Zonlicht', min: 0, max: 100, suffix: '%' },
   { key: 'fog', label: 'Mist', min: 0, max: 100, suffix: '%' },
+  { key: 'clouds', label: 'Wolken', min: 0, max: 100, suffix: '%' },
   { key: 'wind', label: 'Wind', min: 0, max: 100, suffix: '%' },
   { key: 'trees', label: 'Boomdichtheid', min: 12, max: 100, suffix: '%' },
   { key: 'moss', label: 'Mosbedekking', min: 0, max: 100, suffix: '%' },
@@ -82,11 +110,12 @@ for (const { key, label, min, max } of fields) {
     <input type="range" id="setting-${key}" min="${min}" max="${max}" step="1">`;
   const input = row.querySelector('input')!;
   const output = row.querySelector('output')!;
+  const isWeather = key in weather.morning.settings;
   inputs.set(key, { input, output });
-  element(['sun', 'light', 'fog', 'wind'].includes(key) ? 'weather-settings' : 'land-settings').append(row);
+  element(isWeather ? 'weather-settings' : 'land-settings').append(row);
   input.addEventListener('input', () => {
     config[key] = input.valueAsNumber;
-    if (['sun', 'light', 'fog', 'wind'].includes(key)) selectedPreset = null;
+    if (isWeather) selectedPreset = null;
     sync();
     apply(key);
   });
@@ -107,8 +136,7 @@ for (const button of presetButtons) {
   button.addEventListener('click', () => {
     preset = button.dataset.preset as Preset;
     selectedPreset = preset;
-    const { sun, light, fog, wind } = weather[preset];
-    Object.assign(config, { sun, light, fog, wind });
+    Object.assign(config, weather[preset].settings);
     sync();
     apply();
   });
@@ -172,8 +200,9 @@ async function init() {
   const scene = new THREE.Scene();
   const fog = new THREE.FogExp2('#aab5a5', .022);
   scene.fog = fog;
-  scene.background = new THREE.Color('#aab5a5');
-  const sky = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
+  const sunDirection = new THREE.Vector3();
+  const skydome = makeSky(sunDirection);
+  const ambientLight = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
   const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -183,7 +212,7 @@ async function init() {
   sun.shadow.camera.right = sun.shadow.camera.top = 29;
   sun.shadow.normalBias = .05;
   sun.shadow.bias = -.00017;
-  scene.add(sky, sun, sun.target);
+  scene.add(skydome.dome, ambientLight, sun, sun.target);
 
   const loader = new THREE.TextureLoader();
   const asset = async (name: string, color: boolean, fallback: () => THREE.Texture) => {
@@ -258,14 +287,12 @@ async function init() {
   function updateShadow() {
     previousShadowX = player.x;
     previousShadowZ = player.z;
-    const elevation = THREE.MathUtils.degToRad(config.sun), azimuth = 2.61;
-    const distance = 57;
-    sun.target.position.set(player.x, 0, player.z - 7);
-    sun.position.copy(sun.target.position).add(new THREE.Vector3(
-      Math.sin(azimuth) * Math.cos(elevation) * distance,
-      Math.sin(elevation) * distance,
-      Math.cos(azimuth) * Math.cos(elevation) * distance,
-    ));
+    const elevation = THREE.MathUtils.degToRad(config.sun), { azimuth } = weather[preset];
+    sunDirection.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
+    // Center the shadow map higher and farther into the light at low sun angles.
+    const reach = (1 - sunDirection.y) * 23;
+    sun.target.position.set(player.x + sunDirection.x * reach, 6, player.z - 7 + sunDirection.z * reach);
+    sun.position.copy(sun.target.position).addScaledVector(sunDirection, 64);
     renderer.shadowMap.needsUpdate = true;
   }
 
@@ -275,12 +302,13 @@ async function init() {
     uniforms.moss.value = config.moss / 100;
     uniforms.wind.value = config.wind / 100;
     const mood = weather[preset];
-    fog.color.set(mood.sky);
-    (scene.background as THREE.Color).copy(fog.color);
+    fog.color.set(mood.mist);
     fog.density = .005 + config.fog * .00044;
-    sun.color.set(mood.tint);
-    sun.intensity = .08 + 3.7 * (config.light / 100) ** 1.29;
-    sky.intensity = preset === 'overcast' ? 1.91 : 1.49;
+    const light = config.light / 100;
+    sun.color.set(mood.sunlight);
+    sun.intensity = .08 + 3.7 * light ** 1.29;
+    ambientLight.intensity = mood.ambient;
+    skydome.setAtmosphere(mood.palette, config.clouds / 100, light);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
   };
   applyQuality = () => {
@@ -462,6 +490,7 @@ async function init() {
     lastTime = now;
     uniforms.time.value += delta;
     updateCamera(delta);
+    skydome.update(camera.position, uniforms.wind.value, delta);
     if (detailDirty || Math.hypot(previousDetailX - player.x, previousDetailZ - player.z) > 2.6) {
       forest.detail(player.x, player.z, config.plants / 100, config.moss / 100, detailDistance);
       previousDetailX = player.x;

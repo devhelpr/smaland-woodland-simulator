@@ -16,7 +16,8 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Klik op **Begin de wandeling**. Loop met **WASD** of de **pijltjestoetsen** en kijk rond met de muis.
 - Houd **Shift** ingedrukt om te rennen. Gebruik **Esc** om te pauzeren en **R** om terug te keren naar het startpunt.
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
-- In **Bosinstellingen** kies je een sfeer of stel je zonhoogte, licht, mist, wind, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf in.
+- Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
+- In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
 
 ## Opbouw
 
