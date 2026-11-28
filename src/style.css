@@ -175,3 +175,73 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   .tools { gap: 4px; }
   .brand-mark, .tools .asset-toggle svg { display: none; }
 }
+
+#asset-isolate, .asset-stage-tools button, #asset-model-picker summary {
+  border: 1px solid var(--rim);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: #262d23;
+  color: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#asset-isolate[aria-pressed="true"], .asset-stage-tools button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: #d5df9b63;
+}
+#asset-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 82px 399px 22px 29px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  pointer-events: none;
+}
+.asset-stage-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; pointer-events: auto; align-self: flex-start; }
+#asset-model-picker { position: relative; }
+#asset-model-picker summary { cursor: pointer; }
+#asset-model-picker summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#asset-model-options {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--rim);
+  border-radius: 8px;
+  background: #1b211a;
+  box-shadow: 0 8px 24px #0b120bd1;
+}
+#asset-model-options button { text-align: left; }
+#asset-model-options button:hover { background: #3c4a33; }
+#asset-orbit { flex: 1; min-height: 0; cursor: grab; touch-action: none; pointer-events: auto; }
+#asset-orbit:active { cursor: grabbing; }
+#asset-orbit:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.asset-stage-hint {
+  align-self: center;
+  margin: 3px 0 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #141b14d9;
+  font-size: 12px;
+  text-align: center;
+}
+.isolating .shade { opacity: 0; }
+.isolating .hud, .isolating .asset-viewpoints { display: none; }
+@media (max-width: 760px) {
+  #asset-stage { inset: 65px 14px calc(50% + 11px); }
+  .isolating #asset-panel { top: 50%; bottom: 10px; width: calc(100% - 28px); max-height: none; }
+  .isolating #asset-panel .panel-title, .isolating #asset-panel .panel-footer { padding-block: 7px; }
+  .asset-stage-hint { font-size: 11px; }
+}
+
+@media (max-width: 420px) {
+  #asset-panel .panel-title { gap: 6px; padding-inline: 10px; }
+}
+@media (max-width: 360px) {
+  #asset-panel .section-icon { display: none; }
+}

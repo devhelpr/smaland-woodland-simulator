@@ -1,4 +1,4 @@
-import type { InstancedMesh } from 'three';
+import { Color, InstancedMesh, Matrix4 } from 'three';
 
 export function refreshInstanceBounds(mesh: InstancedMesh) {
   const visible = mesh.count;
@@ -25,4 +25,16 @@ export function makeInstanceScale(mesh: InstancedMesh) {
     mesh.instanceMatrix.needsUpdate = true;
     refreshInstanceBounds(mesh);
   };
+}
+
+/** One instance using the same geometry, textures and instancing shader as the forest. */
+export function previewInstance(source: InstancedMesh, width = 1, height = width) {
+  const mesh = new InstancedMesh(source.geometry, source.material, 1);
+  mesh.setMatrixAt(0, new Matrix4().makeScale(width, height, width));
+  if (source.instanceColor) {
+    const tint = new Color();
+    source.getColorAt(0, tint);
+    mesh.setColorAt(0, tint);
+  }
+  return mesh;
 }

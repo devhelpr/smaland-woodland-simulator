@@ -60,7 +60,9 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   const dockLandHeight = Math.max(flatDockHeight,heightAt(dock.x,dock.z)+.05);
   const dockRamp = 1.65;
   const dockHeight = (x: number) => THREE.MathUtils.lerp(dockLandHeight,flatDockHeight,THREE.MathUtils.clamp((x-dock.x)/dockRamp,0,1));
-  const pier = builder(group, dockWood);
+  const dockGroup = new THREE.Group();
+  group.add(dockGroup);
+  const pier = builder(dockGroup, dockWood);
   const planks = 45;
   const plankSize = dock.length/planks;
   for (let i = 0; i < planks; i++) {
@@ -156,7 +158,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
       x: Math.cos(site.angle)*(x-site.x)-Math.sin(site.angle)*(z-site.z),
       z: Math.sin(site.angle)*(x-site.x)+Math.cos(site.angle)*(z-site.z),
     });
-    return { site,floor,stairTop,stairEnd,stairHeight,toLocal,base: building.position.y };
+    return { building,site,floor,stairTop,stairEnd,stairHeight,toLocal,base: building.position.y };
   });
 
   function step(x: number,z: number,feet: number): number | null {
@@ -184,6 +186,11 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
 
   return {
     group, step,
+    preview(id: string) {
+      if (id === 'dock') return dockGroup.clone();
+      if (id === 'tower') return views[0].building.clone();
+      return null;
+    },
     setAssets(assets: AssetSettings) {
       dockWood.color.set(assets.dockTint);
       timber.color.set(assets.towerTint);

@@ -7,6 +7,7 @@ import { makeForestFloor } from './forest-floor';
 import { makeStructures } from './structures';
 import { sunsetOverlook } from './landmarks';
 import { makeAssetEditor } from './asset-editor';
+import { makeAssetPreview } from './asset-preview';
 import { defaultAssets, type AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
 import './style.css';
@@ -56,7 +57,13 @@ const panel = element('panel');
 const assetsPanel = element('asset-panel');
 const assetsButton = element('edit-assets');
 let applyAssets = (_assets: AssetSettings) => {};
-const assetEditor = makeAssetEditor(assetsPanel, values => applyAssets(values));
+let previewGroup = '';
+let selectPreviewGroup = (_group: string) => {};
+let closeAssetPreview = () => {};
+const assetEditor = makeAssetEditor(assetsPanel, values => applyAssets(values), group => {
+  previewGroup = group;
+  selectPreviewGroup(group);
+});
 const settingsButton = element('settings');
 const help = element<HTMLDialogElement>('help-dialog');
 const reticle = element('reticle');
@@ -177,7 +184,10 @@ element('reset').addEventListener('click', () => {
 
 function showAssets(open: boolean) {
   if (open) showSettings(false);
-  else assetEditor.close();
+  else {
+    closeAssetPreview();
+    assetEditor.close();
+  }
   assetsPanel.hidden = !open;
   app.classList.toggle('editing', open);
   assetsButton.classList.toggle('active', open);
@@ -298,6 +308,33 @@ async function init() {
   const terrain = makeTerrain(ground.material);
   const structures = makeStructures(bark,barkNormal);
   scene.add(terrain.group,forest.group,forestFloor.group,water.surface,structures.group);
+  const groundSample = new THREE.Mesh(new THREE.BoxGeometry(4, .42, 4), ground.material);
+  groundSample.position.set(16, 0, 11);
+  let lakeSample: ReturnType<typeof makeLake> | undefined;
+  const assetPreview = makeAssetPreview(app, renderer, (id, foliage) => {
+    if (id === 'sky') return skydome.dome.clone();
+    if (id === 'soil') return groundSample;
+    if (id === 'lake') {
+      if (!lakeSample) {
+        lakeSample = makeLake(uniforms, sunDirection, sun.color);
+        lakeSample.resize(512, 1);
+      }
+      lakeSample.setAssets(assetEditor.values);
+      lakeSample.setLight(config.light / 100);
+      const sample = new THREE.Group();
+      sample.add(lakeSample.surface, skydome.dome.clone());
+      return sample;
+    }
+    return forest.preview(id, foliage) ?? forestFloor.preview(id) ?? structures.preview(id);
+  });
+  selectPreviewGroup = assetPreview.selectGroup;
+  selectPreviewGroup(previewGroup);
+  closeAssetPreview = () => assetPreview.setOpen(false);
+  const isolateButton = element<HTMLButtonElement>('asset-isolate');
+  isolateButton.addEventListener('click', () => {
+    if (walking || locking) pause();
+    assetPreview.setOpen(!assetPreview.visible);
+  });
   const shadowAssets = ['spruceWidth', 'spruceHeight', 'pineWidth', 'pineHeight', 'birchWidth', 'birchHeight', 'stoneSize', 'boulderSize'] as const;
   let appliedAssets = defaultAssets;
   applyAssets = assets => {
@@ -310,6 +347,7 @@ async function init() {
     if (plantDensityChanged) detailDirty = true;
     if (shadowChanged || shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
     appliedAssets = assets;
+    assetPreview.refresh();
   };
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
@@ -593,6 +631,11 @@ async function init() {
     uniforms.time.value += delta;
     updateCamera(delta);
     skydome.update(uniforms.wind.value, delta);
+    if (assetPreview.visible) {
+      assetPreview.render();
+      colorGrade.apply();
+      return;
+    }
     if (Math.hypot(previousTerrainX-player.x,previousTerrainZ-player.z) > 10) {
       terrain.update(player.x,player.z);
       previousTerrainX = player.x;
@@ -612,7 +655,7 @@ async function init() {
       walkButton.disabled = false;
       lakeButton.disabled = false;
       sunsetButton.disabled = false;
-      forestPreview.disabled = lakePreview.disabled = false;
+      forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
       notice.hidden = true;
     }
   });
@@ -623,14 +666,15 @@ async function init() {
     walkButton.disabled = true;
     lakeButton.disabled = true;
     sunsetButton.disabled = true;
-    forestPreview.disabled = lakePreview.disabled = true;
+    closeAssetPreview();
+    forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = true;
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     walkButton.disabled = false;
     lakeButton.disabled = false;
     sunsetButton.disabled = false;
-    forestPreview.disabled = lakePreview.disabled = false;
+    forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
     updateShadow();
     notice.hidden = true;
   });

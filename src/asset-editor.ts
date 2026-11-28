@@ -1,5 +1,5 @@
 import {
-  assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, readAssetFile,
+  assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, isAssetVersion, readAssetFile,
   readAssetValues, sameAssets, singleAssetFormat, type AssetSettings, type AssetSet,
 } from './assets';
 
@@ -11,18 +11,18 @@ function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (!raw || !Array.isArray(raw.sets)) return fallback;
-    const legacy = raw.version === undefined;
-    if (!legacy && raw.version !== assetVersion) return fallback;
+    const version = raw.version ?? 1;
+    if (!isAssetVersion(version)) return fallback;
     const sets: AssetSet[] = [];
     for (const item of raw.sets) {
       const name = assetName(item?.name);
-      const values = readAssetValues(item?.values, undefined, legacy);
+      const values = readAssetValues(item?.values, undefined, version);
       if (name && typeof item?.id === 'string' && item.id !== defaults.id && values && !sets.some(set => set.id === item.id)) {
         sets.push({ id: item.id, name, values: { ...defaultAssets, ...values } });
       }
     }
     const active = sets.find(set => set.id === raw.id) ?? defaults;
-    const draft = { ...active.values, ...readAssetValues(raw.draft, undefined, legacy) };
+    const draft = { ...active.values, ...readAssetValues(raw.draft, undefined, version) };
     return { version: assetVersion, sets, id: active.id, draft, name: assetName(raw.name) };
   } catch {
     return fallback;
@@ -42,7 +42,7 @@ function download(name: string, data: object) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSettings) => void) {
+export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSettings) => void, selectGroup: (id: string) => void) {
   const find = <T extends HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
   const choice = find<HTMLButtonElement>('asset-choice');
   const options = find('asset-options');
@@ -146,6 +146,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     for (const button of groupButtons.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.value === group.id));
     }
+    selectGroup(group.id);
     exportGroup.textContent = 'Exporteer · ' + group.label;
     const controls: HTMLElement[] = [];
     for (const field of group.fields) {

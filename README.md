@@ -26,11 +26,15 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 
 Open **Assets** en kies een categorie. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
 
-In **Takken** bewerk je de lengte, dikte en hoek en het aantal takkransen en takken per krans. In **Blad & naalden** stel je voor sparren, dennen en berken apart de afmetingen en dichtheid in. Hier staan ook windbeweging en herfstbladstrooisel. In **Ondergroei** stel je varens, bosbessenstruiken, gras, mosplukken en riet afzonderlijk af. Gebruik de schuifregelaar of vul de waarde direct in.
+Klik op **Los bekijken** om één model uit de actieve categorie te isoleren. Kies het model linksboven. Sleep of gebruik de pijltjestoetsen om te draaien. Zoom met scroll, pinch of de toetsen **+** en **−**. Gebruik **Blad tonen** om bij bomen tussen het takkenskelet en de volledige boom te wisselen.
+
+In **Takken** bepaal je waar de takkransen op de stam zitten, hoe diep de takken aanhechten en hoeveel de aanhechthoogte varieert. Elke volgende krans draait verder om de stam. Binnen een krans worden de takken gelijk verdeeld of op de ingestelde hoek gezet. Voeg desgewenst hoekvariatie toe. Zet **Natuurlijke helling per soort** op 0% om de helling vanuit de horizontaal rechtstreeks in graden te sturen. Buiging verandert de vorm naar de punt. Voor zijtakken kun je het aantal, de eerste aanhechting, lengte en beide hoeken aanpassen.
+
+In **Blad & naalden** stel je voor sparren, dennen en berken apart de afmetingen en dichtheid in. Hier staan ook windbeweging en herfstbladstrooisel. In **Ondergroei** stel je varens, bosbessenstruiken, gras, mosplukken en riet afzonderlijk af. Gebruik de schuifregelaar of vul de waarde direct in.
 
 Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer laad je een opgeslagen variant. Om een nieuwe variant te bewaren, gebruik je een nieuwe naam. **Herstel standaard** laadt de oorspronkelijke assets en bewaart je opgeslagen sets in deze browser.
 
-**Exporteer set** downloadt alle assetinstellingen als een JSON-recept. Onder de actieve categorie kun je ook alleen die categorie exporteren. **Importeren** past een set direct toe en voegt die toe aan je sets. Een los categorie-recept past alleen de bijbehorende instellingen aan. Bestaande sets en JSON-recepten blijven bruikbaar. Nieuwe velden krijgen daarbij de standaardwaarde.
+**Exporteer set** downloadt alle assetinstellingen als een JSON-recept. Onder de actieve categorie kun je ook alleen die categorie exporteren. **Importeren** past een set direct toe en voegt die toe aan je sets. Een los categorie-recept past alleen de bijbehorende instellingen aan. Bestaande sets en JSON-recepten blijven bruikbaar. Bij oudere volledige sets krijgen de nieuwe velden de standaardwaarde.
 
 ## Opbouw
 

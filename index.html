@@ -71,6 +71,7 @@
         <div class="panel-title">
           <span class="section-icon" data-icon="layers" aria-hidden="true"></span>
           <h2 id="asset-title">Asseteditor</h2>
+          <button id="asset-isolate" type="button" aria-pressed="false" aria-controls="asset-stage" disabled>Los bekijken</button>
           <button id="close-assets" class="bare" type="button" aria-label="Asseteditor sluiten" data-icon="close"></button>
         </div>
         <div class="panel-content">
@@ -103,6 +104,19 @@
           <button id="asset-reset" type="button" data-icon="reset">Herstel standaard</button>
         </div>
       </aside>
+
+      <section id="asset-stage" aria-label="Losse 3D-preview" hidden>
+        <div class="asset-stage-tools">
+          <details id="asset-model-picker">
+            <summary id="asset-model-name"></summary>
+            <div id="asset-model-options" role="group" aria-label="Kies een model"></div>
+          </details>
+          <button id="asset-foliage" type="button" aria-pressed="true">Blad tonen</button>
+          <button id="asset-frame" type="button" aria-label="Camerastand herstellen" title="Camerastand herstellen" data-icon="reset"></button>
+        </div>
+        <div id="asset-orbit" tabindex="0" aria-label="3D-model draaien met pijltjestoetsen en zoomen met plus of min"></div>
+        <p class="asset-stage-hint">Sleep of gebruik de pijltjes om te draaien. Zoom met scroll of + / −.</p>
+      </section>
 
       <section id="intro" aria-labelledby="intro-title">
         <div class="place"><span data-icon="pin" aria-hidden="true"></span> HOLMAHULT, ZWEDEN</div>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { AssetSettings } from './assets';
-import { makeInstanceScale } from './asset-scales';
+import { defaultAssets, type AssetSettings } from './assets';
+import { makeInstanceScale, previewInstance } from './asset-scales';
 import { heightAt, lake, lakeRatio, moisture, noise, pathDistance, pathX, randomFrom, WORLD_SIZE } from './terrain';
 
 type Detail = { x: number; z: number; size: number; angle: number; tone: THREE.Color; rank: number };
@@ -169,19 +169,31 @@ export function makeForestFloor() {
   const scaleFungi = fungi.map(makeInstanceScale);
   const scaleReeds = makeInstanceScale(reedMesh);
   const scaleLitter = makeInstanceScale(leafMesh);
-  let reedsFromLandscape = 1, reedsFromAssets = 1;
+  let reedsFromLandscape = 1;
+  let appearance = defaultAssets;
 
   function updateReedCount() {
-    reedMesh.count = Math.round(reeds.length * Math.min(1, reedsFromLandscape * reedsFromAssets));
+    reedMesh.count = Math.round(reeds.length * Math.min(1, reedsFromLandscape * appearance.reedDensity / 100));
   }
 
   return {
     group,
+    preview(id: string) {
+      if (id === 'reed') return previewInstance(reedMesh, appearance.reedWidth / 100, appearance.reedHeight / 100);
+      if (id === 'litter') return previewInstance(leafMesh, appearance.litterSize / 100);
+      if (id === 'mushroom') {
+        const model = new THREE.Group();
+        const size = appearance.mushroomSize / 100;
+        model.add(previewInstance(fungi[0], size * appearance.mushroomCap / 100, size), previewInstance(fungi[1], size));
+        return model;
+      }
+      return null;
+    },
     setAssets(assets: AssetSettings) {
+      appearance = assets;
       const size = assets.mushroomSize / 100;
       scaleFungi.forEach((scale, index) => scale(index % 2 === 0 ? size * assets.mushroomCap / 100 : size, size));
       scaleReeds(assets.reedWidth / 100, assets.reedHeight / 100);
-      reedsFromAssets = assets.reedDensity / 100;
       reedMaterial.color.set(assets.reedTint);
       updateReedCount();
       scaleLitter(assets.litterSize / 100);

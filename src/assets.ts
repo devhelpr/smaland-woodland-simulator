@@ -11,6 +11,13 @@ const vegetationDefaults = {
   litterSize: 100, litterDensity: 100, litterTint: '#ffffff',
 };
 
+const branchDefaults = {
+  branchStart: 0, branchStack: 100, branchAttachJitter: 100, branchEmbed: 100,
+  branchRotation: 0, branchWhorlAngle: 113, branchGap: 0, branchYawJitter: 20, branchPitchNatural: 100,
+  branchCurve: 0, branchTaper: 14, branchForks: 1, branchForkStart: 52, branchForkLength: 44,
+  branchForkAngle: 40, branchForkRise: 12,
+};
+
 export const defaultAssets = {
   cloudSize: 100, cloudSoftness: 100, cloudDrift: 100, cloudVariation: 0, cloudTint: '#ffffff',
   spruceHeight: 100, spruceWidth: 100, pineHeight: 100, pineWidth: 100, birchHeight: 100, birchWidth: 100,
@@ -20,6 +27,7 @@ export const defaultAssets = {
   mushroomSize: 100, mushroomCap: 100, mushroomTint: '#ffffff', reedHeight: 100,
   waveSize: 100, waveStrength: 100, reflection: 100, waterTint: '#142526',
   ...vegetationDefaults,
+  ...branchDefaults,
   dockTint: '#ffffff', towerTint: '#ffffff', roofTint: '#ffffff', woodRoughness: 91,
 };
 
@@ -48,9 +56,30 @@ export const assetGroups: Group[] = [
     tint('needleTint', 'Basistint naalden'), tint('leafTint', 'Berkenblad'), tint('barkTint', 'Schors'),
   ] },
   { id: 'takken', label: 'Takken', fields: [
-    range('branchLength', 'Lengte', 35, 170), range('branchThickness', 'Dikte', 30, 180),
-    range('branchAngle', 'Hoek omhoog / omlaag', -35, 35, '°'),
-    range('branchTiers', 'Aantal takkransen', 35, 145), range('branchesPerTier', 'Takken per krans', 40, 145),
+    ...section('Aanhechting aan de stam',
+      range('branchStart', 'Verschuiving takzone', -30, 24),
+      range('branchStack', 'Verticale spreiding', 35, 125),
+      range('branchAttachJitter', 'Variatie aanhechthoogte', 0, 200),
+      range('branchEmbed', 'Insteek in de stam', 10, 100),
+      range('branchTiers', 'Aantal takkransen', 35, 145),
+      range('branchesPerTier', 'Takken per krans', 40, 145)),
+    ...section('Hoeken',
+      range('branchAngle', 'Helling vanaf horizontaal', -35, 35, '°'),
+      range('branchPitchNatural', 'Natuurlijke helling per soort', 0, 150),
+      range('branchRotation', 'Draaiing eerste krans', 0, 360, '°'),
+      range('branchWhorlAngle', 'Draaiing per volgende krans', 0, 360, '°'),
+      range('branchGap', 'Hoek tussen takken (0 = gelijk verdeeld)', 0, 180, '°'),
+      range('branchYawJitter', 'Hoekvariatie rond de stam', 0, 55, '°')),
+    ...section('Hoofdtak',
+      range('branchLength', 'Lengte', 35, 170), range('branchThickness', 'Dikte aan de stam', 30, 180),
+      range('branchCurve', 'Buiging naar de top', -40, 45),
+      range('branchTaper', 'Einddikte t.o.v. de basis', 7, 85)),
+    ...section('Zijtakken',
+      range('branchForks', 'Aantal zijtakken per hoofdtak', 0, 4, ''),
+      range('branchForkStart', 'Positie eerste vertakking', 20, 80),
+      range('branchForkLength', 'Lengte t.o.v. hoofdtak', 18, 75),
+      range('branchForkAngle', 'Zijwaartse hoek', 5, 85, '°'),
+      range('branchForkRise', 'Hoek omhoog / omlaag', -50, 55, '°')),
   ] },
   { id: 'blad', label: 'Blad & naalden', fields: [
     range('foliageSway', 'Beweging in de wind', 0, 200),
@@ -99,7 +128,11 @@ export const assetGroups: Group[] = [
 export type AssetGroup = typeof assetGroups[number];
 export type AssetKey = keyof AssetSettings;
 export type AssetSet = { id: string; name: string; values: AssetSettings };
-export const assetVersion = 2;
+export const assetVersion = 3;
+export const branchGeometryKeys = [
+  'branchLength', 'branchThickness', 'branchTiers', 'branchesPerTier', 'branchAngle',
+  ...Object.keys(branchDefaults) as (keyof typeof branchDefaults)[],
+] as const;
 export const assetSetFormat = 'smaland-assetset';
 export const singleAssetFormat = 'smaland-procedural-asset';
 const allFields = assetGroups.flatMap(group => group.fields);
@@ -112,12 +145,13 @@ export function assetName(value: unknown) {
   return typeof value === 'string' ? value.trim().slice(0, 60) : '';
 }
 
-export function readAssetValues(value: unknown, group?: AssetGroup, legacy = false): Partial<AssetSettings> | null {
+export function readAssetValues(value: unknown, group?: AssetGroup, version = assetVersion): Partial<AssetSettings> | null {
   if (!record(value)) return null;
   const entries: [AssetKey, number | string][] = [];
   for (const field of group?.fields ?? allFields) {
     const input = value[field.key];
-    if (legacy && Object.hasOwn(vegetationDefaults, field.key)) continue;
+    if ((version === 1 && Object.hasOwn(vegetationDefaults, field.key)) ||
+        (version < 3 && Object.hasOwn(branchDefaults, field.key))) continue;
     if (field.type === 'color') {
       if (typeof input !== 'string' || !/^#[0-9a-f]{6}$/i.test(input)) return null;
       entries.push([field.key, input.toLowerCase()]);
@@ -129,19 +163,22 @@ export function readAssetValues(value: unknown, group?: AssetGroup, legacy = fal
   return entries.length ? Object.fromEntries(entries) : null;
 }
 
+export function isAssetVersion(value: unknown): value is number {
+  return value === 1 || value === 2 || value === assetVersion;
+}
+
 export function readAssetFile(value: unknown) {
-  if (!record(value) || (value.version !== 1 && value.version !== assetVersion)) return null;
-  const legacy = value.version === 1;
+  if (!record(value) || !isAssetVersion(value.version)) return null;
   const name = assetName(value.name);
   if (!name) return null;
   if (value.format === assetSetFormat) {
-    const values = readAssetValues(value.values, undefined, legacy);
+    const values = readAssetValues(value.values, undefined, value.version);
     return values ? { name, values: { ...defaultAssets, ...values }, group: undefined } : null;
   }
   if (value.format !== singleAssetFormat) return null;
   const group = assetGroups.find(candidate => candidate.id === value.category);
   if (!group) return null;
-  const values = readAssetValues(value.values, group, legacy);
+  const values = readAssetValues(value.values, group, value.version);
   return values ? { name, values, group } : null;
 }
 
