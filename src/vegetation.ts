@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { defaultAssets, type AssetSettings } from './assets';
+import { makeInstanceScale, refreshInstanceBounds } from './asset-scales';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
 import { erratics, sunsetOverlook, towers } from './landmarks';
@@ -6,7 +8,7 @@ import { erratics, sunsetOverlook, towers } from './landmarks';
 type TreeKind = 'spruce' | 'pine' | 'birch';
 type AssetKind = TreeKind | 'fern' | 'bilberry' | 'grass' | 'moss';
 type Specimen = { x: number; z: number; y: number; size: number; width: number; rotation: number; tone: number; rank: number };
-type Obstacle = { x: number; z: number; radius: number; rank: number };
+type Obstacle = { x: number; z: number; radius: number; rank: number; kind?: number | 'stone' | 'boulder' };
 const cell = 18;
 const TAU = Math.PI * 2;
 const color = new THREE.Color();
@@ -274,14 +276,14 @@ function boulderGeometry(seed = 0) {
   return g;
 }
 
-function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, uniforms: MaterialSettings) {
+function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, uniforms: MaterialSettings, mossGrowth: { value: number }) {
   const material = new THREE.MeshStandardMaterial({
     map: rock.color, normalMap: rock.normal, roughnessMap: rock.roughness,
     normalScale: new THREE.Vector2(.85, .85), roughness: .98,
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      rockMoss: uniforms.moss, rockMossColor: { value: moss.color },
+      mossGrowth, rockMoss: uniforms.moss, rockMossColor: { value: moss.color },
       rockFeatherMoss: { value: featherMoss },
       rockMossNormal: { value: moss.normal }, rockMossRough: { value: moss.roughness },
     });
@@ -297,7 +299,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THRE
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
-        uniform float rockMoss;
+        uniform float rockMoss, mossGrowth;
         uniform sampler2D rockMossColor, rockFeatherMoss, rockMossNormal, rockMossRough;
         ${surfaceNoiseGLSL}
       `)
@@ -318,8 +320,9 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THRE
         vec3 weights = pow(abs(stoneNormal),vec3(5.0));
         weights /= dot(weights,vec3(1.0));
         float mossBreakup = surfaceNoise(mossPoint.xz * 2.9)*.64 + surfaceNoise(vStoneWorld.xy * 7.2)*.36;
-        float mossCoverage = smoothstep(.32,.78,vStoneLocal.y*.62 + mossBreakup*.67 + (rockMoss-.72)*.91)
-          * smoothstep(.0,.28,rockMoss);
+        float mossAmount = rockMoss * mossGrowth;
+        float mossCoverage = smoothstep(.32,.78,vStoneLocal.y*.62 + mossBreakup*.67 + (mossAmount-.72)*.91)
+          * smoothstep(.0,.28,mossAmount);
         vec3 mossRgb = mix(rockLayer(rockMossColor, mossPoint, weights),
           rockLayer(rockFeatherMoss, mossPoint*.77, weights), .71) * vec3(1.38,1.28,1.06);
         diffuseColor.rgb = mix(diffuseColor.rgb * .86, mossRgb, mossCoverage);
@@ -363,7 +366,7 @@ function lowPlantGeometry(kind: AssetKind) {
   return join(parts);
 }
 
-interface Batch { mesh: THREE.InstancedMesh; entries: Specimen[]; }
+interface Batch { mesh: THREE.InstancedMesh; entries: Specimen[]; scale: ReturnType<typeof makeInstanceScale>; }
 
 function batch(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, entries: Specimen[], shadows: boolean) {
   entries.sort((a, b) => a.rank - b.rank);
@@ -381,7 +384,7 @@ function batch(group: THREE.Group, geometry: THREE.BufferGeometry, material: THR
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
   group.add(mesh);
-  return { mesh, entries };
+  return { mesh, entries, scale: makeInstanceScale(mesh) };
 }
 
 function limit(batch: Batch, density: number) {
@@ -406,7 +409,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   const rng = randomFrom(99847);
   const treeKinds: TreeKind[] = ['spruce', 'pine', 'birch'];
   const plantKinds = ['fern', 'bilberry', 'grass', 'moss'] as const;
-  const treeBatches: Batch[] = [];
+  const treeBatches: Batch[][] = [[], [], []];
+  const mossGrowth = { value: 1 };
+  const treeWidths = [1, 1, 1], treeHeights = [1, 1, 1];
+  let assets = defaultAssets;
   const plantChunks: { group: THREE.Group; x: number; z: number; batches: Record<(typeof plantKinds)[number], Batch> }[] = [];
   const obstacles = new Map<string, Obstacle[]>();
   const rockSpecs: Specimen[] = [];
@@ -422,10 +428,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     return distance > -2 && distance < 116 && Math.abs(sideways) < 2.4 + distance*.025;
   };
 
-  const addObstacle = (x: number, z: number, radius: number, rank: number) => {
+  const addObstacle = (x: number, z: number, radius: number, rank: number, kind?: Obstacle['kind']) => {
     const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
     const list = obstacles.get(key) ?? [];
-    list.push({ x, z, radius, rank });
+    list.push({ x, z, radius, rank, kind });
     obstacles.set(key, list);
   };
   const specimen = (x: number, z: number, size: number, rank: number, width = 1) => ({
@@ -464,7 +470,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     map: maps.birch.color, normalMap: maps.birch.normal, roughnessMap: maps.birch.roughness,
     normalScale: new THREE.Vector2(.65, .65), roughness: .95,
   });
-  const rockMat = boulderMaterial(maps.rock, maps.moss, maps.featherMoss, uniforms);
+  const rockMat = boulderMaterial(maps.rock, maps.moss, maps.featherMoss, uniforms, mossGrowth);
   const rock = boulderGeometry();
 
   for (let i = 0; i < 740; i++) {
@@ -474,11 +480,11 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     const entry = specimen(x, z, size, 0, 1.14 + rng() * .67);
     entry.y -= size * .28;
     rockSpecs.push(entry);
-    if (size > .58) addObstacle(x, z, size * 1.1, 0);
+    if (size > .58) addObstacle(x, z, size * 1.1, 0, 'stone');
   }
   for (const [x, z, size] of [[7.8, 13.2, 1.14], [8.6, 12.1, .83], [-.6, 9, 1.31], [2.9, 2, 1.15], [11, 16.1, .82], [10.7, 14, 1.42]]) {
     rockSpecs.push(specimen(x, z, size, 0, 1.43));
-    addObstacle(x, z, size * 1.17, 0);
+    addObstacle(x, z, size * 1.17, 0, 'stone');
   }
   for (const [x, z, size, width] of [
     [-1.6, -23.9, .39, 1.82], [-.75, -23.5, .26, 1.29], [-1.45, -20.6, .44, 1.26],
@@ -488,7 +494,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     const stone = specimen(x, z, size, 0, width);
     stone.y -= size * .28;
     rockSpecs.push(stone);
-    addObstacle(x, z, size * width * .75, 0);
+    addObstacle(x, z, size * width * .75, 0, 'stone');
   }
   const bankRng = randomFrom(17705);
   for (let clump = 0; clump < 23; clump++) {
@@ -512,13 +518,14 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     if (pathDistance(x, z) > 2.4 && lakeRatio(x, z) > 1.1) branchSpecs.push(specimen(x, z, .27 + rng() * 1.05, 0));
   }
   branchSpecs.push(specimen(8.4, 7.2, 1.48, 0));
-  batch(group, rock, rockMat, rockSpecs, true);
+  const stones = batch(group, rock, rockMat, rockSpecs, true);
+  const boulders: Batch[] = [];
   for (let variant = 0; variant < 3; variant++) {
     const entries = erratics.filter((_,index) => index % 3 === variant).map((b,index) => {
-      addObstacle(b.x,b.z,b.size*b.width*.80,0);
+      addObstacle(b.x,b.z,b.size*b.width*.80,0,'boulder');
       return { ...b, y: heightAt(b.x,b.z) - b.size*.16, rank: 0, rotation: 2.3*index + variant, tone: .90 };
     });
-    batch(group, boulderGeometry(variant*5.7 + 3), rockMat, entries, true);
+    boulders.push(batch(group, boulderGeometry(variant*5.7 + 3), rockMat, entries, true));
   }
   batch(group, tube(new THREE.Vector3(-1.5, .10, .07), new THREE.Vector3(1.0, .15, .09), .16, .075, 7), trunks, branchSpecs, true);
   const stumps = branchSpecs.filter((_, i) => i % 3 === 1);
@@ -531,7 +538,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     if (sunSightline(x,z) || (x-sunsetOverlook.x)**2 + (z-sunsetOverlook.z)**2 < 12) return;
     const entry = specimen(x, z, size, rank, .73 + rng() * .42);
     trees[kind][Math.floor(rng() * variantCount)].push(entry);
-    addObstacle(x, z, size * (kind === 2 ? .012 : .018), rank);
+    addObstacle(x, z, size * (kind === 2 ? .012 : .018), rank, kind);
   };
   for (let z = -70; z < 71; z += 2.65) {
     for (let x = -70; x < 71; x += 2.65) {
@@ -569,10 +576,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const entries = trees[kindIndex][v].filter(e => (Math.max(Math.abs(e.x), Math.abs(e.z)) > 43) === distant);
         if (!entries.length) continue;
         const geometry = treeGeometry(kind, v, distant);
-        treeBatches.push(batch(group, geometry.wood, barkMaterials[kindIndex], entries, true));
+        treeBatches[kindIndex].push(batch(group, geometry.wood, barkMaterials[kindIndex], entries, true));
         const crowns = batch(group, geometry.leaves, material, entries, true);
         crowns.mesh.customDepthMaterial = shadowMaterials[kindIndex];
-        treeBatches.push(crowns);
+        treeBatches[kindIndex].push(crowns);
       }
     }
   }
@@ -611,6 +618,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     centerZ: number;
     trees: { trunk: Batch; crown: Batch; kind: number }[];
     plants: Batch[];
+    stones: Batch;
     obstacles: Obstacle[];
     distant: boolean;
   }>();
@@ -635,7 +643,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const size = local() < .18 ? 2+local()*5 : 9+local()*11+grove*1.8;
         const tree = make(px,pz,size,local(),.76+local()*.34);
         specimens[kind].push(tree);
-        obstacles.push({ x: px,z: pz,radius: size*(kind === 2 ? .012 : .018),rank: tree.rank });
+        obstacles.push({ x: px,z: pz,radius: size*(kind === 2 ? .012 : .018),rank: tree.rank, kind });
       }
     }
     for (let i = 0; i < 29; i++) {
@@ -644,7 +652,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const size = .08+local()**3*2.0;
       const stone = make(x,z,size,0,1.12+local()*.65);
       stones.push({ ...stone,y: stone.y-size*.26 });
-      if (size > .56) obstacles.push({ x,z,radius: size*stone.width*.77,rank: 0 });
+      if (size > .56) obstacles.push({ x,z,radius: size*stone.width*.77,rank: 0,kind: 'stone' });
     }
     for (let i = 0; i < 350; i++) {
       const x = minX + local()*(maxX-minX), z = minZ + local()*(maxZ-minZ);
@@ -654,19 +662,26 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const plant = make(x,z,.22+local()*.65,local());
       plantEntries[kind].push({ ...plant,y: plant.y+.07 });
     }
-    batch(zone,rock,rockMat,stones,true);
+    const rockBatch = batch(zone,rock,rockMat,stones,true);
+    rockBatch.scale(assets.stoneSize / 100);
     return {
-      zone,centerX: (minX+maxX)*.5,centerZ: (minZ+maxZ)*.5,obstacles,distant: true,
+      zone,stones: rockBatch,centerX: (minX+maxX)*.5,centerZ: (minZ+maxZ)*.5,obstacles,distant: true,
       trees: specimens.flatMap((entries,kind) => {
         if (!entries.length) return [];
         const trunk = batch(zone,lodTrees[kind][1].wood,barkMaterials[kind],entries,true);
         const crown = batch(zone,lodTrees[kind][1].leaves,foliageMaterials[kind],entries,true);
         crown.mesh.customDepthMaterial = shadowMaterials[kind];
+        trunk.scale(treeWidths[kind], treeHeights[kind]);
+        crown.scale(treeWidths[kind], treeHeights[kind]);
         limit(trunk,density);
         limit(crown,density);
         return { trunk,crown,kind };
       }),
-      plants: plantParts.map((part,i) => batch(zone,part.geometry,part.mat,plantEntries[i],false)),
+      plants: plantParts.map((part,i) => {
+        const plant = batch(zone,part.geometry,part.mat,plantEntries[i],false);
+        plant.scale(assets.plantSize / 100);
+        return plant;
+      }),
     };
   }
 
@@ -698,12 +713,8 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
           const geometry = lodTrees[kind][Number(distant)];
           trunk.mesh.geometry = geometry.wood;
           crown.mesh.geometry = geometry.leaves;
-          for (const entry of [trunk,crown]) {
-            const count = entry.mesh.count;
-            entry.mesh.count = entry.entries.length;
-            entry.mesh.computeBoundingSphere();
-            entry.mesh.count = count;
-          }
+          refreshInstanceBounds(trunk.mesh);
+          refreshInstanceBounds(crown.mesh);
         }
         sector.distant = distant;
       }
@@ -715,18 +726,26 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   }
 
   function collides(x: number, z: number, density: number) {
+    const hits = (obstacle: Obstacle) => {
+      if (obstacle.rank > density) return false;
+      const kind = obstacle.kind;
+      let scale = 1;
+      if (typeof kind === 'number') scale = treeWidths[kind];
+      else if (kind === 'stone') scale = assets.stoneSize / 100;
+      else if (kind === 'boulder') scale = assets.boulderSize / 100;
+      return (obstacle.x - x) ** 2 + (obstacle.z - z) ** 2 < (obstacle.radius * scale + .24) ** 2;
+    };
     const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const nearby = obstacles.get(`${cx + dx},${cz + dz}`);
-        if (nearby?.some(o => o.rank <= density && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.radius + .24) ** 2)) return true;
+        if (nearby?.some(hits)) return true;
       }
     }
     const sx = sectorIndex(x), sz = sectorIndex(z);
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        if (expanded.get(sectorKey(sx+dx,sz+dz))?.obstacles.some(o =>
-          o.rank <= density && (o.x-x)**2 + (o.z-z)**2 < (o.radius+.24)**2)) return true;
+        if (expanded.get(sectorKey(sx+dx,sz+dz))?.obstacles.some(hits)) return true;
       }
     }
     return false;
@@ -745,9 +764,39 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
 
   return {
     group,collides,detail,
+    setAssets(values: AssetSettings) {
+      assets = values;
+      treeWidths.splice(0, 3, values.spruceWidth / 100, values.pineWidth / 100, values.birchWidth / 100);
+      treeHeights.splice(0, 3, values.spruceHeight / 100, values.pineHeight / 100, values.birchHeight / 100);
+      treeBatches.forEach((batches, kind) => {
+        for (const tree of batches) tree.scale(treeWidths[kind], treeHeights[kind]);
+      });
+      const plantSize = values.plantSize / 100;
+      for (const chunk of plantChunks) {
+        for (const plant of Object.values(chunk.batches)) plant.scale(plantSize);
+      }
+      const stoneSize = values.stoneSize / 100;
+      stones.scale(stoneSize);
+      for (const boulder of boulders) boulder.scale(values.boulderSize / 100);
+      for (const sector of expanded.values()) {
+        sector.stones.scale(stoneSize);
+        for (const plant of sector.plants) plant.scale(plantSize);
+        for (const {trunk, crown, kind} of sector.trees) {
+          trunk.scale(treeWidths[kind], treeHeights[kind]);
+          crown.scale(treeWidths[kind], treeHeights[kind]);
+        }
+      }
+      mossGrowth.value = values.rockMoss / 100;
+      rockMat.color.set(values.stoneTint);
+      plantParts[3].mat.color.set(values.mossTint);
+      foliageMaterials[0].color.set(values.needleTint);
+      foliageMaterials[1].color.set(values.needleTint);
+      foliageMaterials[2].color.set(values.leafTint);
+      for (const bark of barkMaterials) bark.color.set(values.barkTint);
+    },
     treeDensity(ratio: number) {
       density = ratio;
-      treeBatches.forEach(b => limit(b,ratio));
+      for (const batches of treeBatches) for (const tree of batches) limit(tree, ratio);
       for (const sector of expanded.values()) {
         for (const {trunk,crown} of sector.trees) {
           limit(trunk,ratio);

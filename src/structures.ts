@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AssetSettings } from './assets';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dock, towerApproach, towers } from './landmarks';
 import { heightAt, lake, lakeRatio, randomFrom } from './terrain';
@@ -13,6 +14,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     map: wood, normalMap: woodNormal, normalScale: new THREE.Vector2(.28,.28),
     vertexColors: true, roughness: .91,
   });
+  const dockWood = timber.clone();
   const roof = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: .91, metalness: .08,
   });
@@ -21,7 +23,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   const charcoal = new THREE.Color('#514d45');
   const rng = randomFrom(1731);
 
-  function builder(parent: THREE.Group) {
+  function builder(parent: THREE.Group, woodMaterial = timber) {
     const boards: THREE.BufferGeometry[] = [], metal: THREE.BufferGeometry[] = [];
     const add = (geo: THREE.BufferGeometry, tone: THREE.Color, steel = false) => {
       const shade = tone.clone().multiplyScalar(.80+rng()*.29);
@@ -43,7 +45,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
       add(geo.translate(center.x,center.y,center.z),color);
     };
     const finish = () => {
-      for (const [parts,material] of [[boards,timber],[metal,roof]] as const) {
+      for (const [parts,material] of [[boards,woodMaterial],[metal,roof]] as const) {
         if (!parts.length) continue;
         const mesh = new THREE.Mesh(mergeGeometries(parts)!,material);
         for (const part of parts) part.dispose();
@@ -58,7 +60,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   const dockLandHeight = Math.max(flatDockHeight,heightAt(dock.x,dock.z)+.05);
   const dockRamp = 1.65;
   const dockHeight = (x: number) => THREE.MathUtils.lerp(dockLandHeight,flatDockHeight,THREE.MathUtils.clamp((x-dock.x)/dockRamp,0,1));
-  const pier = builder(group);
+  const pier = builder(group, dockWood);
   const planks = 45;
   const plankSize = dock.length/planks;
   for (let i = 0; i < planks; i++) {
@@ -180,5 +182,13 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     return ground <= feet+stepLimit ? ground : null;
   }
 
-  return { group,step };
+  return {
+    group, step,
+    setAssets(assets: AssetSettings) {
+      dockWood.color.set(assets.dockTint);
+      timber.color.set(assets.towerTint);
+      roof.color.set(assets.roofTint);
+      timber.roughness = dockWood.roughness = assets.woodRoughness / 100;
+    },
+  };
 }

@@ -19,7 +19,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 #forest, .shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 #forest { display: block; touch-action: none; }
 .shade { pointer-events: none; background: linear-gradient(90deg, #13190bc0, #13190b13 57%, transparent), linear-gradient(0deg, #0b1009cb, transparent 29%, transparent 81%, #0b10098a); transition: opacity .3s; }
-.walking .shade { opacity: .34; }
+.walking .shade, .editing .shade { opacity: .34; }
 .top { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 22px 29px; pointer-events: none; }
 .brand, .tools { display: flex; align-items: center; gap: 12px; }
 .brand-mark { width: 43px; height: 43px; border: 1px solid #d5df9b59; border-radius: 10px; display: grid; place-items: center; background: #181f15be; color: var(--accent); }
@@ -30,7 +30,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .tools { gap: 7px; pointer-events: auto; }
 .icon-button { border: 1px solid var(--rim); display: grid; place-items: center; background: #1a2119dd; width: 41px; height: 41px; border-radius: 9px; }
 .icon-button:hover, .icon-button.active { color: var(--accent); border-color: #d5df9b63; background: #303828; }
-#panel { position: absolute; z-index: 2; right: 29px; top: 82px; bottom: auto; max-height: calc(100% - 131px); display: flex; flex-direction: column; width: 304px; border: 1px solid var(--rim); border-radius: 14px; background: #1b211aeF; box-shadow: 0 12px 45px #0a100d63; backdrop-filter: blur(16px); }
+#panel, #asset-panel { position: absolute; z-index: 2; right: 29px; top: 82px; bottom: auto; max-height: calc(100% - 131px); display: flex; flex-direction: column; width: 304px; border: 1px solid var(--rim); border-radius: 14px; background: #1b211aeF; box-shadow: 0 12px 45px #0a100d63; backdrop-filter: blur(16px); }
 .panel-title { display: flex; align-items: center; gap: 10px; padding: 15px 15px 14px 17px; border-bottom: 1px solid var(--rim); }
 .section-icon { color: var(--accent); background: #353e2d; padding: 7px; border-radius: 7px; }
 .panel-title h2 { margin: 0; font-size: 16px; font-weight: 650; flex: 1; }
@@ -106,7 +106,7 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   .top { padding: 14px; }
   .brand { gap: 8px; }
   .brand-mark { width: 37px; height: 37px; }
-  #panel { top: 65px; right: 14px; width: min(304px, calc(100% - 28px)); max-height: calc(100% - 116px); }
+  #panel, #asset-panel { top: 65px; right: 14px; width: min(304px, calc(100% - 28px)); max-height: calc(100% - 116px); }
   #intro { left: 22px; bottom: 88px; width: min(470px, calc(100% - 44px)); }
   h1 { font-size: clamp(44px, 9vw, 68px); }
   .hud { inset: auto 15px 13px; }
@@ -117,4 +117,55 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   #intro { bottom: 53px; }
   h1 { font-size: clamp(41px, 11vh, 66px); margin: 10px 0; }
   #intro p { margin-bottom: 12px; }
+}
+
+.editing #intro { display: none; }
+.tools .asset-toggle { display: flex; justify-content: center; gap: 7px; width: auto; padding: 0 11px; font-size: 13px; }
+#asset-panel { width: min(354px, calc(100% - 28px)); }
+.asset-library { padding: 14px 0 10px; border-bottom: 1px solid var(--rim); }
+.asset-library h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.asset-picker { position: relative; }
+#asset-choice, #asset-name, #asset-save button, .asset-actions button, #asset-groups button, #asset-export-group {
+  border: 1px solid var(--rim); border-radius: 7px; background: #262d23; padding: 8px 10px; font: inherit; font-size: 13px;
+}
+#asset-choice { width: 100%; min-width: 0; text-align: left; padding-right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#asset-choice::after {
+  content: ''; position: absolute; right: 13px; top: 13px; width: 7px; height: 7px;
+  border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(45deg);
+}
+#asset-choice[aria-expanded="true"]::after { transform: translateY(3px) rotate(225deg); }
+#asset-options {
+  position: absolute; z-index: 1; top: calc(100% + 4px); left: 0; right: 0; max-height: 176px;
+  overflow: auto; padding: 4px; border: 1px solid #667453; border-radius: 8px; background: #252e22;
+  box-shadow: 0 8px 24px #0b120bd1;
+}
+#asset-options [role="option"] { padding: 8px 10px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; font-size: 13px; }
+#asset-options [aria-selected="true"] { color: var(--accent); font-weight: 650; }
+#asset-options .highlighted, #asset-options [role="option"]:hover { background: #3c4a33; }
+#asset-save, .asset-actions { display: flex; gap: 7px; margin-top: 8px; }
+#asset-name { width: 100%; min-width: 0; color: inherit; background: #181f17; }
+#asset-name::placeholder { color: var(--muted); }
+#asset-save button { color: #222a18; background: var(--accent); font-weight: 675; }
+.asset-actions button { flex: 1; }
+#asset-status { margin: 8px 0 0; min-height: 1.2em; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.asset-viewpoints { margin-top: 12px; }
+#asset-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 12px 0; }
+#asset-groups button { padding-inline: 4px; }
+#asset-groups button[aria-pressed="true"], #asset-panel button:hover { color: var(--accent); border-color: #d5df9b63; background-color: #303828; }
+#asset-panel #asset-save button:hover { color: #222a18; background: #e5ecba; }
+#asset-fields { display: grid; gap: 7px; }
+.asset-field { margin-top: 0; }
+.asset-color input { grid-column: 2; width: 38px; height: 28px; padding: 2px; border: 1px solid var(--rim); border-radius: 6px; }
+#asset-export-group { margin: 13px 0; width: 100%; }
+@media (max-width: 420px) {
+  .tools .asset-toggle { gap: 4px; padding: 0 7px; }
+  .tools .asset-toggle svg { width: 15px; }
+  .brand strong { font-size: 14px; }
+  .brand span { font-size: 10px; }
+  .tools .icon-button:not(.asset-toggle) { width: 34px; }
+}
+
+@media (max-width: 360px) {
+  .tools { gap: 4px; }
+  .brand-mark, .tools .asset-toggle svg { display: none; }
 }

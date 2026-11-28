@@ -6,6 +6,9 @@ import { makeLake } from './lake';
 import { makeForestFloor } from './forest-floor';
 import { makeStructures } from './structures';
 import { sunsetOverlook } from './landmarks';
+import { makeAssetEditor } from './asset-editor';
+import { defaultAssets, type AssetSettings } from './assets';
+import { makeColorGrade } from './color-grade';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
@@ -26,6 +29,7 @@ const icons: Record<string, string> = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   leaf: '<path d="M20 4c1 8-2.5 14-8 14a6 6 0 0 1-6-6c0-5 6.5-7.5 14-8ZM4 20l9-9"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  colors: '<circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="15" r="5"/>',
   reset: '<path d="M5 10a7 7 0 1 1 2.1 7.4M5 5v5h5"/>',
   pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
   footprints: '<path d="M4 7c0-2.5 1.1-4 2.6-4 1.6 0 2.7 1.7 2.7 3.7v2.5H4.4L4 7Zm.7 5h4.1l-.3 1.8c-.2 1-1 1.7-2 1.7s-1.7-.8-1.7-1.8L4.7 12ZM15 11c0-2.5 1.1-4 2.6-4 1.6 0 2.7 1.7 2.7 3.7v2.5h-5L15 11Zm.7 5h4.1l-.3 1.8c-.2 1-1 1.7-2 1.7s-1.7-.8-1.7-1.8l-.1-1.7Z"/>',
@@ -49,6 +53,10 @@ const lakeButton = element<HTMLButtonElement>('lake-view');
 const sunsetButton = element<HTMLButtonElement>('sunset-view');
 const qualitySelect = element<HTMLSelectElement>('quality');
 const panel = element('panel');
+const assetsPanel = element('asset-panel');
+const assetsButton = element('edit-assets');
+let applyAssets = (_assets: AssetSettings) => {};
+const assetEditor = makeAssetEditor(assetsPanel, values => applyAssets(values));
 const settingsButton = element('settings');
 const help = element<HTMLDialogElement>('help-dialog');
 const reticle = element('reticle');
@@ -92,7 +100,7 @@ const weather: Record<Preset, WeatherPreset> = {
     palette: { horizon: '#ffc481', zenith: '#7692aa', glow: '#ffa75b', cloudLight: '#ffd1aa', cloudShadow: '#637184' },
   },
 };
-const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68 };
+const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68, saturation: 100, vibrance: 0 };
 type Setting = keyof typeof defaults;
 const config = { ...defaults };
 let preset: Preset = 'morning';
@@ -107,6 +115,8 @@ const fields: { key: Setting; label: string; min: number; max: number; suffix: s
   { key: 'trees', label: 'Boomdichtheid', min: 12, max: 100, suffix: '%' },
   { key: 'moss', label: 'Mosbedekking', min: 0, max: 100, suffix: '%' },
   { key: 'plants', label: 'Onderbegroeiing', min: 0, max: 100, suffix: '%' },
+  { key: 'saturation', label: 'Verzadiging', min: 0, max: 200, suffix: '%' },
+  { key: 'vibrance', label: 'Vibrance', min: -100, max: 100, suffix: '%' },
 ];
 
 const inputs = new Map<Setting, { input: HTMLInputElement; output: HTMLOutputElement }>();
@@ -124,7 +134,8 @@ for (const { key, label, min, max } of fields) {
   const output = row.querySelector('output')!;
   const isWeather = key in weather.morning.settings;
   inputs.set(key, { input, output });
-  element(isWeather ? 'weather-settings' : 'land-settings').append(row);
+  const section = key === 'saturation' || key === 'vibrance' ? 'color-settings' : isWeather ? 'weather-settings' : 'land-settings';
+  element(section).append(row);
   input.addEventListener('input', () => {
     config[key] = input.valueAsNumber;
     if (isWeather) selectedPreset = null;
@@ -164,7 +175,23 @@ element('reset').addEventListener('click', () => {
   apply();
 });
 
+function showAssets(open: boolean) {
+  if (open) showSettings(false);
+  else assetEditor.close();
+  assetsPanel.hidden = !open;
+  app.classList.toggle('editing', open);
+  assetsButton.classList.toggle('active', open);
+  assetsButton.setAttribute('aria-expanded', String(open));
+}
+
+assetsButton.addEventListener('click', () => showAssets(assetsPanel.hidden));
+element('close-assets').addEventListener('click', () => {
+  showAssets(false);
+  assetsButton.focus();
+});
+
 function showSettings(open: boolean) {
+  if (open) showAssets(false);
   panel.hidden = !open;
   settingsButton.classList.toggle('active', open);
   settingsButton.setAttribute('aria-expanded', String(open));
@@ -209,6 +236,7 @@ async function init() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  const colorGrade = makeColorGrade(renderer);
 
   const scene = new THREE.Scene();
   const fog = new THREE.FogExp2('#aab5a5', .022);
@@ -266,14 +294,30 @@ async function init() {
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, featherMoss });
   const forestFloor = makeForestFloor();
   const water = makeLake(uniforms, sunDirection, sun.color);
-  const terrain = makeTerrain(terrainMaterial(uniforms, floor, moss, featherMoss, rock.color));
+  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color);
+  const terrain = makeTerrain(ground.material);
   const structures = makeStructures(bark,barkNormal);
   scene.add(terrain.group,forest.group,forestFloor.group,water.surface,structures.group);
+  const shadowAssets = ['spruceWidth', 'spruceHeight', 'pineWidth', 'pineHeight', 'birchWidth', 'birchHeight', 'stoneSize', 'boulderSize'] as const;
+  let appliedAssets = defaultAssets;
+  applyAssets = assets => {
+    skydome.setAssets(assets);
+    ground.setAssets(assets);
+    forest.setAssets(assets);
+    forestFloor.setAssets(assets);
+    water.setAssets(assets);
+    structures.setAssets(assets);
+    if (shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
+    appliedAssets = assets;
+  };
+  applyAssets(assetEditor.values);
 
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
   const player = { x: 0, z: 0, feet: 0 };
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
+  const forestPreview = element<HTMLButtonElement>('asset-forest-view');
+  const lakePreview = element<HTMLButtonElement>('asset-lake-view');
   let walking = false, locking = false, hasWalked = false, dragMode = false;
   let drag: { id: number; x: number; y: number } | null = null;
   let detailDistance = 39;
@@ -300,6 +344,8 @@ async function init() {
     moveTo({ x: pathX(SPAWN_Z), z: SPAWN_Z, yaw: -.085, pitch: -.085 });
   }
   spawn();
+  forestPreview.addEventListener('click', spawn);
+  lakePreview.addEventListener('click', () => moveTo(lake.viewpoint));
 
   function resize() {
     const w = app.clientWidth, h = app.clientHeight;
@@ -323,6 +369,10 @@ async function init() {
   }
 
   apply = (changed) => {
+    if (!changed || changed === 'saturation' || changed === 'vibrance') {
+      colorGrade.set(config.saturation, config.vibrance);
+      if (changed) return;
+    }
     if (!changed || changed === 'trees') forest.treeDensity(config.trees / 100);
     if (!changed || ['moss', 'plants'].includes(changed)) detailDirty = true;
     uniforms.moss.value = config.moss / 100;
@@ -370,6 +420,7 @@ async function init() {
     if (active) {
       hasWalked = true;
       walkButton.blur();
+      showAssets(false);
       showSettings(false);
     } else {
       keys.clear();
@@ -555,11 +606,13 @@ async function init() {
     }
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow();
     renderer.render(scene, camera);
+    colorGrade.apply();
     if (frames++ === 0) {
       worldReady = true;
       walkButton.disabled = false;
       lakeButton.disabled = false;
       sunsetButton.disabled = false;
+      forestPreview.disabled = lakePreview.disabled = false;
       notice.hidden = true;
     }
   });
@@ -570,12 +623,14 @@ async function init() {
     walkButton.disabled = true;
     lakeButton.disabled = true;
     sunsetButton.disabled = true;
+    forestPreview.disabled = lakePreview.disabled = true;
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     walkButton.disabled = false;
     lakeButton.disabled = false;
     sunsetButton.disabled = false;
+    forestPreview.disabled = lakePreview.disabled = false;
     updateShadow();
     notice.hidden = true;
   });

@@ -19,6 +19,7 @@
         <div class="tools">
           <button id="help" class="icon-button" type="button" title="Bediening" aria-label="Bediening" data-icon="help"></button>
           <button id="fullscreen" class="icon-button" type="button" title="Volledig scherm" aria-label="Volledig scherm" data-icon="maximize"></button>
+          <button id="edit-assets" class="icon-button asset-toggle" type="button" aria-controls="asset-panel" aria-expanded="false" data-icon="layers">Assets</button>
           <button id="settings" class="icon-button active" type="button" title="Instellingen" aria-label="Instellingen" aria-controls="panel" aria-expanded="true" data-icon="sliders"></button>
         </div>
       </header>
@@ -48,6 +49,10 @@
             <h3><span data-icon="leaf" aria-hidden="true"></span> Landschap</h3>
             <div id="land-settings"></div>
           </section>
+          <section class="setting-section">
+            <h3><span data-icon="colors" aria-hidden="true"></span> Kleurfilter</h3>
+            <div id="color-settings"></div>
+          </section>
           <section class="setting-section graphics">
             <label for="quality"><span data-icon="layers" aria-hidden="true"></span> Beeldkwaliteit</label>
             <select id="quality">
@@ -59,6 +64,43 @@
         </div>
         <div class="panel-footer">
           <button id="reset" type="button" data-icon="reset">Herstel standaard</button>
+        </div>
+      </aside>
+
+      <aside id="asset-panel" aria-labelledby="asset-title" hidden>
+        <div class="panel-title">
+          <span class="section-icon" data-icon="layers" aria-hidden="true"></span>
+          <h2 id="asset-title">Asseteditor</h2>
+          <button id="close-assets" class="bare" type="button" aria-label="Asseteditor sluiten" data-icon="close"></button>
+        </div>
+        <div class="panel-content">
+          <section class="asset-library" aria-labelledby="asset-library-title">
+            <h3 id="asset-library-title">Assetsets</h3>
+            <div class="asset-picker">
+              <button id="asset-choice" role="combobox" type="button" aria-label="Actieve assetset" aria-haspopup="listbox" aria-controls="asset-options" aria-expanded="false"></button>
+              <div id="asset-options" role="listbox" aria-label="Assetsets" hidden></div>
+            </div>
+            <form id="asset-save">
+              <input id="asset-name" type="text" aria-label="Naam van set" placeholder="Naam van set" maxlength="60" autocomplete="off" required>
+              <button type="submit">Opslaan</button>
+            </form>
+            <div class="asset-actions">
+              <button id="asset-import" type="button">Importeren</button>
+              <button id="asset-export" type="button">Exporteer set</button>
+              <input id="asset-file" type="file" accept=".json,application/json" hidden>
+            </div>
+            <p id="asset-status" role="status"></p>
+          </section>
+          <div class="asset-actions asset-viewpoints" aria-label="Kijkpunt" role="group">
+            <button id="asset-forest-view" type="button" disabled>Bospad</button>
+            <button id="asset-lake-view" type="button" disabled>Meeroever</button>
+          </div>
+          <div id="asset-groups" role="group" aria-label="Soort asset"></div>
+          <div id="asset-fields"></div>
+          <button id="asset-export-group" type="button"></button>
+        </div>
+        <div class="panel-footer">
+          <button id="asset-reset" type="button" data-icon="reset">Herstel standaard</button>
         </div>
       </aside>
 

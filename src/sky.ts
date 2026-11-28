@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AssetSettings } from './assets';
 import { surfaceNoiseGLSL } from './terrain';
 
 export interface SkyPalette {
@@ -10,7 +11,10 @@ export interface SkyPalette {
 }
 
 export function makeSky(sunDirection: THREE.Vector3) {
+  let cloudDrift = 1;
   const uniforms = {
+    cloudScale: { value: 1 }, cloudFeather: { value: 1 }, cloudVariant: { value: 0 },
+    cloudTint: { value: new THREE.Color() },
     sunDirection: { value: sunDirection },
     sunStrength: { value: .7 },
     cloudCover: { value: .4 },
@@ -39,6 +43,8 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniform vec3 sunDirection;
       uniform float sunStrength, cloudCover;
       uniform vec2 cloudOffset;
+      uniform float cloudScale, cloudFeather, cloudVariant;
+      uniform vec3 cloudTint;
       uniform vec3 horizon, zenith, glow, cloudLight, cloudShadow;
       ${surfaceNoiseGLSL}
 
@@ -56,7 +62,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
 
       vec2 cloudCoordinates(vec3 ray) {
         // Stereographic projection preserves the local proportions of shapes on the sky dome.
-        return ray.xz / (1.0 + ray.y) * 9.2;
+        return ray.xz / (1.0 + ray.y) * (9.2 * cloudScale);
       }
 
       float cloudDensity(vec2 p) {
@@ -94,19 +100,20 @@ export function makeSky(sunDirection: THREE.Vector3) {
 
         if (height > .012 && cloudCover > 0.0) {
           vec2 skyPoint = cloudCoordinates(ray);
-          vec2 p = skyPoint + cloudOffset + vec2(2.8,4.1);
+          vec2 shift = cloudVariant * vec2(.433,.237);
+          vec2 p = skyPoint + cloudOffset + shift + vec2(2.8,4.1);
           vec2 warp = vec2(surfaceNoise(p * .55), surfaceNoise(p * .55 + vec2(13.1, 7.2)));
           p += (warp - .5) * .58;
           float density = cloudDensity(p);
           float cutoff = mix(.81, .26, cloudCover);
-          float cloud = smoothstep(cutoff - .016, cutoff + .054, density);
+          float cloud = smoothstep(cutoff - .016*cloudFeather, cutoff + .054*cloudFeather, density);
           float horizonFade = smoothstep(.012, mix(.20,.108,dusk), height);
           vec3 lightRay = normalize(ray + (sunDirection - vec3(0.0,.24*dusk,0.0))*.09);
           float shadow = cloudDensity(p + cloudCoordinates(lightRay) - skyPoint);
           float edgeLight = clamp(.55 + (density - shadow) * 6.4, .0, 1.0);
           float thickness = smoothstep(cutoff-.012, cutoff + .19, density);
-          vec3 ambientCloud = mix(cloudShadow, cloudShadow*.84, dusk);
-          vec3 litCloud = mix(cloudLight, cloudLight*vec3(1.10,.94,.76), dusk*light);
+          vec3 ambientCloud = mix(cloudShadow, cloudShadow*.84, dusk) * cloudTint;
+          vec3 litCloud = mix(cloudLight, cloudLight*vec3(1.10,.94,.76), dusk*light) * cloudTint;
           float irradiance = edgeLight * (1.0 - mix(.49,.70,dusk)*thickness) * (.42 + .58*light);
           vec3 cloudColor = mix(ambientCloud, litCloud, irradiance);
           float rim = (1.0-thickness)*(1.0-thickness) * (.26 + .74*edgeLight);
@@ -116,7 +123,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
           skyColor = mix(skyColor, cloudColor, cloudOpacity);
           transmission -= cloudOpacity * (.50 + .50*thickness);
 
-          vec2 upperLayer = skyPoint * 1.29 + cloudOffset*.54 + vec2(17.2,3.1);
+          vec2 upperLayer = skyPoint * 1.29 + cloudOffset*.54 + shift + vec2(17.2,3.1);
           float wisps = smoothstep(.60,.77,cloudNoise(upperLayer)) * (1.0-cloud);
           skyColor = mix(skyColor, mix(ambientCloud,litCloud,.78), wisps * horizonFade * min(.19, cloudCover));
         }
@@ -136,6 +143,13 @@ export function makeSky(sunDirection: THREE.Vector3) {
 
   return {
     dome,
+    setAssets(assets: AssetSettings) {
+      cloudDrift = assets.cloudDrift / 100;
+      uniforms.cloudScale.value = 100 / assets.cloudSize;
+      uniforms.cloudFeather.value = assets.cloudSoftness / 100;
+      uniforms.cloudVariant.value = assets.cloudVariation;
+      uniforms.cloudTint.value.set(assets.cloudTint);
+    },
     setAtmosphere(palette: SkyPalette, cloudCover: number, sunStrength: number) {
       uniforms.cloudCover.value = cloudCover;
       uniforms.sunStrength.value = sunStrength;
@@ -146,8 +160,8 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudShadow.value.set(palette.cloudShadow);
     },
     update(wind: number, delta: number) {
-      uniforms.cloudOffset.value.x += delta * wind * .053;
-      uniforms.cloudOffset.value.y += delta * wind * .019;
+      uniforms.cloudOffset.value.x += delta * wind * cloudDrift * .053;
+      uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
     },
   };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AssetSettings } from './assets';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { lake, lakeRatioGLSL, surfaceNoiseGLSL, type MaterialSettings } from './terrain';
 
@@ -14,6 +15,7 @@ const waterShader = {
     sunDirection: { value: new THREE.Vector3() },
     sunTint: { value: new THREE.Color() },
     sunStrength: { value: 0 },
+    waveScale: { value: 1 }, waveStrength: { value: 1 }, reflectivity: { value: 1 },
   },
   vertexShader: /* glsl */ `
     uniform mat4 textureMatrix;
@@ -32,7 +34,7 @@ const waterShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform vec3 color, sunDirection, sunTint;
-    uniform float lakeTime, lakeWind, sunStrength;
+    uniform float lakeTime, lakeWind, sunStrength, waveScale, waveStrength, reflectivity;
     varying vec4 vReflection;
     varying vec3 vLakePosition;
     #include <fog_pars_fragment>
@@ -47,11 +49,12 @@ const waterShader = {
       vec3 viewDirection = normalize(cameraPosition - vLakePosition);
 
       float travel = lakeTime * (.44 + lakeWind * 1.7);
+      vec2 wavePoint = p * waveScale;
       vec2 ripple = vec2(
-        sin(dot(p, vec2(.93, 1.8)) + travel) + .43*sin(dot(p, vec2(-3.2, 2.5)) - travel*1.41),
-        cos(dot(p, vec2(1.76, -.73)) + travel*.74) + .57*sin(dot(p, vec2(2.4, 4.7)) + travel*1.13)
+        sin(dot(wavePoint, vec2(.93, 1.8)) + travel) + .43*sin(dot(wavePoint, vec2(-3.2, 2.5)) - travel*1.41),
+        cos(dot(wavePoint, vec2(1.76, -.73)) + travel*.74) + .57*sin(dot(wavePoint, vec2(2.4, 4.7)) + travel*1.13)
       );
-      float amplitude = (.002 + lakeWind*.016) * (.44 + .56*deepWater);
+      float amplitude = (.002 + lakeWind*.016) * (.44 + .56*deepWater) * waveStrength;
       vec3 normal = normalize(vec3(ripple.x*amplitude, 1.0, ripple.y*amplitude));
       float facing = max(dot(viewDirection, normal), 0.0);
       float fresnel = .031 + .969*pow(1.0 - facing, 4.6);
@@ -63,7 +66,7 @@ const waterShader = {
       float shoreline = smoothstep(.001, .105 + sediment*.052, depth);
       float opticalDepth = depth / max(.32, facing);
       float absorbed = 1.0 - exp(-opticalDepth * (2.7 + sediment*.95));
-      float reflected = shoreline * mix(.13, .94, smoothstep(.03, .88, fresnel));
+      float reflected = shoreline * min(.98, reflectivity * mix(.13, .94, smoothstep(.03, .88, fresnel)));
       float tinted = absorbed * (1.0 - reflected);
       float opacity = reflected + tinted;
       vec3 waterTint = mix(vec3(.064,.058,.036), color, deepWater);
@@ -74,7 +77,7 @@ const waterShader = {
       float lowSun = 1.0 - smoothstep(.08,.34,sunDirection.y);
       float highlight = smoothstep(.36,1.18,dot(reflectedScene,vec3(.21,.72,.07)));
       float shimmer = .36 + .64 * smoothstep(.23,.86,surfaceNoise(p*vec2(12.8,6.3) + vec2(travel*.64,-travel*.38)));
-      waterColor += sunTint*vec3(1.0,.84,.58) * glint * shimmer * highlight * lowSun * sunStrength * shoreline * .47;
+      waterColor += sunTint*vec3(1.0,.84,.58) * glint * shimmer * highlight * reflectivity * lowSun * sunStrength * shoreline * .47;
 
       gl_FragColor = vec4(waterColor, opacity);
       #include <tonemapping_fragment>
@@ -119,6 +122,13 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
 
   return {
     surface,
+    setAssets(assets: AssetSettings) {
+      material.uniforms.waveScale.value = 100 / assets.waveSize;
+      material.uniforms.waveStrength.value = assets.waveStrength / 100;
+      material.uniforms.reflectivity.value = assets.reflection / 100;
+      material.uniforms.color.value.set(assets.waterTint);
+      lastRender = -Infinity;
+    },
     setLight(strength: number) {
       material.uniforms.sunStrength.value = strength;
       lastRender = -Infinity;

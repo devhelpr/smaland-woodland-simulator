@@ -20,6 +20,15 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
 - Aan de westelijke oever ligt een beloopbare houten steiger. Zijpaden leiden naar vier houten uitkijktorens die je via hun trappen kunt beklimmen. Het eerste zijpad naar een toren ligt rechts van het startpunt, op de route naar het meer.
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
+- Onder **Kleurfilter** past **Verzadiging** alle kleuren in het 3D-beeld aan. **Vibrance** heeft meer invloed op gedempte kleuren. De neutrale waarden zijn 100% en 0%.
+
+## Asseteditor
+
+Open **Assets** en kies **Lucht**, **Bomen**, **Rotsen**, **Bosbodem**, **Water** of **Houtwerk**. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
+
+Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer laad je een opgeslagen variant. Om een nieuwe variant te bewaren, gebruik je een nieuwe naam. **Herstel standaard** laadt de oorspronkelijke assets en bewaart je opgeslagen sets in deze browser.
+
+**Exporteer set** downloadt alle assetinstellingen als een JSON-recept. Onder de actieve categorie kun je ook alleen die categorie exporteren. **Importeren** past een set direct toe en voegt die toe aan je sets. Een los categorie-recept past alleen de bijbehorende instellingen aan.
 
 ## Opbouw
 

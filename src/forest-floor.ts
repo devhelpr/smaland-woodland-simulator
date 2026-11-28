@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { AssetSettings } from './assets';
+import { makeInstanceScale } from './asset-scales';
 import { heightAt, lake, lakeRatio, moisture, noise, pathDistance, pathX, randomFrom, WORLD_SIZE } from './terrain';
 
 type Detail = { x: number; z: number; size: number; angle: number; tone: THREE.Color; rank: number };
@@ -127,10 +129,11 @@ export function makeForestFloor() {
     if (moisture(x, z) < .39 || lakeRatio(x, z) < 1.09 || pathDistance(x, z) < 1.28) continue;
     mushroomCluster(x, z, 3 + Math.floor(rng() * 9), rng());
   }
-  const fungiMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
+  const capMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
+  const stemMaterial = capMaterial.clone();
   const fungi = mushrooms.flatMap((entries, i) => [
-    scatter(mushroomGeometry('cap', i), fungiMaterial, entries),
-    scatter(mushroomGeometry('stem', i), fungiMaterial, entries),
+    scatter(mushroomGeometry('cap', i), capMaterial, entries),
+    scatter(mushroomGeometry('stem', i), stemMaterial, entries),
   ]);
   group.add(...fungi);
 
@@ -165,9 +168,17 @@ export function makeForestFloor() {
     side: THREE.DoubleSide, roughness: .9,
   }), litter);
   group.add(leafMesh);
+  const scaleFungi = fungi.map(makeInstanceScale);
+  const scaleReeds = makeInstanceScale(reedMesh);
 
   return {
     group,
+    setAssets(assets: AssetSettings) {
+      const size = assets.mushroomSize / 100;
+      scaleFungi.forEach((scale, index) => scale(index % 2 === 0 ? size * assets.mushroomCap / 100 : size, size));
+      scaleReeds(1, assets.reedHeight / 100);
+      capMaterial.color.set(assets.mushroomTint);
+    },
     apply(autumn: boolean, density: number) {
       for (const [i, entries] of mushrooms.entries()) {
         const threshold = autumn ? .09 + density * .91 : .05 + density * .63;

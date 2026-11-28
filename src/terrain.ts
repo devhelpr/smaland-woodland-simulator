@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AssetSettings } from './assets';
 import { createNoise2D } from 'simplex-noise';
 import { dock, towerApproach, towers } from './landmarks';
 
@@ -132,8 +133,12 @@ float surfaceNoise(vec2 p) {
 
 export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: THREE.Texture) {
   const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
+  const appearance = {
+    mossScale: { value: 1 }, mossTint: { value: new THREE.Color() }, soilTint: { value: new THREE.Color() },
+  };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
+      ...appearance,
       mossCover: settings.moss, autumnAmount: settings.autumn,
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite },
       mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
@@ -145,7 +150,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       .replace('#include <common>', `#include <common>
         varying vec3 vForestWorld;
         varying vec3 vForestNormal;
-        uniform float mossCover, autumnAmount;
+        uniform float mossCover, autumnAmount, mossScale;
+        uniform vec3 mossTint, soilTint;
         uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         ${surfaceNoiseGLSL}
         ${lakeRatioGLSL}
@@ -178,7 +184,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
         float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
         vec3 soilPoint = vForestWorld * vec3(.68, .68, -.68);
-        vec3 mossPoint = vForestWorld * vec3(.96, .96, -.96);
+        vec3 mossPoint = vForestWorld * vec3(.96, .96, -.96) * mossScale;
         vec3 soil = blendTex(floorTex, soilPoint, weights) * mix(vec3(.83,.85,.78),vec3(1.30,1.31,1.29),dirt);
         float gravel = (1.0 - smoothstep(.035,.16,abs(shore))) * smoothstep(.53,.76,bankTexture);
         soil = mix(soil, texture2D(stoneTex,p*1.9).rgb*.73, gravel*.53);
@@ -188,7 +194,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         green *= mix(vec3(.83,.90,.76),vec3(1.26,1.24,1.03),mossPattern);
         soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - dirt*.74));
         vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights) * .76;
-        diffuseColor.rgb *= mix(mix(soil, green, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
+        diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 soilNormal = texture2D(normalMap, soilPoint.xz).xyz * 2.0 - 1.0;
@@ -204,7 +210,14 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float roughnessFactor = clamp(mix(soilRoughness, mossRoughness, cover) * (.97 - .16*damp) - .18*wetBank, .43, .97);
       `);
   };
-  return material;
+  return {
+    material,
+    setAssets(assets: AssetSettings) {
+      appearance.mossScale.value = 100 / assets.mossTextureScale;
+      appearance.mossTint.value.set(assets.mossTint);
+      appearance.soilTint.value.set(assets.soilTint);
+    },
+  };
 }
 
 export function makeTerrain(material: THREE.Material) {
