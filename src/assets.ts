@@ -44,15 +44,19 @@ const tint = (key: ColorField['key'], label: string): ColorField => ({ type: 'co
 const section = (name: string, ...fields: Field[]): Field[] => fields.map((field, index) =>
   index === 0 ? { ...field, section: name } : field);
 
+export const placementScaleLimits = {
+  treeHeight: [45, 180], treeWidth: [45, 170], stoneSize: [35, 155], boulderSize: [45, 155],
+} as const;
+
 export const assetGroups: Group[] = [
   { id: 'lucht', label: 'Lucht', fields: [
     range('cloudSize', 'Wolkengrootte', 40, 220), range('cloudSoftness', 'Zachtheid wolkenrand', 25, 200),
     range('cloudDrift', 'Wolkensnelheid', 0, 250), range('cloudVariation', 'Wolkenpatroon', 0, 99, ''), tint('cloudTint', 'Wolkentint'),
   ] },
   { id: 'bomen', label: 'Bomen', fields: [
-    range('spruceHeight', 'Hoogte sparren', 45, 180), range('spruceWidth', 'Breedte sparren', 45, 170),
-    range('pineHeight', 'Hoogte dennen', 45, 180), range('pineWidth', 'Breedte dennen', 45, 170),
-    range('birchHeight', 'Hoogte berken', 45, 180), range('birchWidth', 'Breedte berken', 45, 170),
+    range('spruceHeight', 'Hoogte sparren', ...placementScaleLimits.treeHeight), range('spruceWidth', 'Breedte sparren', ...placementScaleLimits.treeWidth),
+    range('pineHeight', 'Hoogte dennen', ...placementScaleLimits.treeHeight), range('pineWidth', 'Breedte dennen', ...placementScaleLimits.treeWidth),
+    range('birchHeight', 'Hoogte berken', ...placementScaleLimits.treeHeight), range('birchWidth', 'Breedte berken', ...placementScaleLimits.treeWidth),
     tint('needleTint', 'Basistint naalden'), tint('leafTint', 'Berkenblad'), tint('barkTint', 'Schors'),
   ] },
   { id: 'takken', label: 'Takken', fields: [
@@ -106,7 +110,7 @@ export const assetGroups: Group[] = [
       tint('reedTint', 'Tint')),
   ] },
   { id: 'rotsen', label: 'Rotsen', fields: [
-    range('stoneSize', 'Grootte stenen', 35, 155), range('boulderSize', 'Grootte zwerfkeien', 45, 155),
+    range('stoneSize', 'Grootte stenen', ...placementScaleLimits.stoneSize), range('boulderSize', 'Grootte zwerfkeien', ...placementScaleLimits.boulderSize),
     range('rockMoss', 'Mosgroei op stenen', 0, 175), tint('stoneTint', 'Steen'),
   ] },
   { id: 'bosbodem', label: 'Bosbodem', fields: [
