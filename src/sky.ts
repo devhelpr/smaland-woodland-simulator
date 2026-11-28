@@ -30,7 +30,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
 
       void main() {
         skyDirection = position;
-        vec4 clipPosition = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 clipPosition = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
         gl_Position = clipPosition.xyww;
       }
     `,
@@ -112,8 +112,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudLight.value.set(palette.cloudLight);
       uniforms.cloudShadow.value.set(palette.cloudShadow);
     },
-    update(position: THREE.Vector3, wind: number, delta: number) {
-      dome.position.copy(position);
+    update(wind: number, delta: number) {
       uniforms.cloudOffset.value.x += delta * wind * .053;
       uniforms.cloudOffset.value.y += delta * wind * .019;
     },

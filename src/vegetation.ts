@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
+import { heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
 
 type TreeKind = 'spruce' | 'pine' | 'birch';
 type AssetKind = TreeKind | 'fern' | 'bilberry' | 'grass' | 'moss';
@@ -106,29 +106,48 @@ function foliageTexture(kind: AssetKind) {
 }
 
 function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number) {
+  const seasonalColors: Partial<Record<AssetKind, string>> = {
+    birch: 'mix(vec3(1.68, .88, .075), vec3(1.52, .49, .062), autumnVariation)',
+    fern: 'mix(vec3(1.12, .65, .24), vec3(.94, .39, .12), autumnVariation)',
+    bilberry: 'mix(vec3(1.24, .36, .203), vec3(.92, .24, .17), autumnVariation)',
+  };
+  const autumnColor = seasonalColors[kind];
   const material = new THREE.MeshStandardMaterial({
     map: foliageTexture(kind), side: THREE.DoubleSide, alphaTest: .43, alphaToCoverage: true, roughness: .87,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.forestTime = uniforms.time;
     shader.uniforms.forestWind = uniforms.wind;
+    shader.uniforms.autumnAmount = uniforms.autumn;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float forestTime, forestWind;
+        varying float vSeasonVariation;
       `)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 root = instanceMatrix[3].xyz;
+        vSeasonVariation = fract(sin(dot(root.xz, vec2(12.9898,78.233))) * 43758.5453);
         float gust = sin(forestTime*1.45 + root.x*.24 + root.z*.18) + .42*sin(forestTime*2.63 - root.z*.37);
         float bend = min(position.y * position.y, 1.0) * forestWind * ${movement.toFixed(4)};
         transformed.x += bend*gust;
         transformed.z += bend*.52*sin(forestTime*1.71 + root.x*.44);
       `);
+    if (autumnColor) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float autumnAmount; varying float vSeasonVariation;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float autumnVariation = vSeasonVariation;
+          float leafLightness = dot(diffuseColor.rgb, vec3(.23,.66,.11));
+          float seasonBlend = autumnAmount * mix(.51, 1.0, smoothstep(.09,.8,autumnVariation));
+          diffuseColor.rgb = mix(diffuseColor.rgb, leafLightness * ${autumnColor} * 1.45, seasonBlend);
+        `);
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       'outgoingLight += diffuseColor.rgb * .18;\n#include <opaque_fragment>',
     );
   };
-  material.customProgramCacheKey = () => `forest-foliage-${movement}`;
+  material.customProgramCacheKey = () => `forest-foliage-${kind}`;
   return material;
 }
 
@@ -178,7 +197,7 @@ function treeGeometry(kind: TreeKind, variant: number, distant: boolean) {
   const tiers = distant ? (spruce ? 7 : 4) : (spruce ? 11 : 6);
   for (let i = 0; i < tiers; i++) {
     const fraction = i / tiers;
-    const base = spruce ? .22 + fraction * .75 : birch ? .47 + fraction * .48 : .61 + fraction * .35;
+    const base = spruce ? .19 + fraction * .79 : birch ? .43 + fraction * .53 : .61 + fraction * .35;
     const trunkDead = spruce && i < 2;
     const branches = distant ? 3 : spruce ? 5 : 4;
     for (let j = 0; j < branches; j++) {
@@ -191,17 +210,17 @@ function treeGeometry(kind: TreeKind, variant: number, distant: boolean) {
       const radial = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
       const sideways = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
       const tip = root.clone().addScaledVector(radial, reach);
-      tip.y += spruce ? -.018 + rng() * .028 : .037 + rng() * .057;
+      tip.y += spruce ? -.034 + rng() * .041 : .031 + rng() * .065;
       const size = radius * (1.0 - tier);
       if (!distant) wood.push(tube(root, tip, size * .49, size * .07, 4));
       if (trunkDead && rng() < .48) continue;
-      const spread = reach * (spruce ? .24 : .42) * (distant ? 1.32 : 1.0);
+      const spread = reach * (spruce ? .32 : .51) * (distant ? 1.36 : 1.0);
       leaves.push(card(root.clone().lerp(tip, .16), tip.clone().addScaledVector(radial, reach * .28), sideways.clone().multiplyScalar(spread).add(new THREE.Vector3(0, spread * .53, 0))));
       leaves.push(card(root.clone().lerp(tip, .36), tip.clone().addScaledVector(radial, reach * .20), sideways.clone().multiplyScalar(-spread * .64).add(new THREE.Vector3(0, spread * .75, 0))));
       if (!distant && (!spruce || i < 7)) {
         const fork = root.clone().lerp(tip, .55);
         const fan = tip.clone().addScaledVector(sideways, spread * (j % 2 ? 1 : -1));
-        fan.y += spread * (birch ? 1.4 : .65);
+        fan.y += spread * (spruce ? -1.27 : birch ? 1.4 : .65);
         leaves.push(card(fork, fan, new THREE.Vector3(0, spread * .76, spread * .38)));
       }
     }
@@ -254,7 +273,7 @@ function boulderGeometry() {
   return g;
 }
 
-function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, uniforms: MaterialSettings) {
+function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, uniforms: MaterialSettings) {
   const material = new THREE.MeshStandardMaterial({
     map: rock.color, normalMap: rock.normal, roughnessMap: rock.roughness,
     normalScale: new THREE.Vector2(.85, .85), roughness: .98,
@@ -262,6 +281,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, uniforms: Materia
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       rockMoss: uniforms.moss, rockMossColor: { value: moss.color },
+      rockFeatherMoss: { value: featherMoss },
       rockMossNormal: { value: moss.normal }, rockMossRough: { value: moss.roughness },
     });
     shader.vertexShader = shader.vertexShader
@@ -277,7 +297,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, uniforms: Materia
       .replace('#include <common>', `#include <common>
         varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
         uniform float rockMoss;
-        uniform sampler2D rockMossColor, rockMossNormal, rockMossRough;
+        uniform sampler2D rockMossColor, rockFeatherMoss, rockMossNormal, rockMossRough;
         ${surfaceNoiseGLSL}
       `)
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
@@ -299,7 +319,8 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, uniforms: Materia
         float mossBreakup = surfaceNoise(mossPoint.xz * 2.9)*.64 + surfaceNoise(vStoneWorld.xy * 7.2)*.36;
         float mossCoverage = smoothstep(.32,.78,vStoneLocal.y*.62 + mossBreakup*.67 + (rockMoss-.72)*.91)
           * smoothstep(.0,.28,rockMoss);
-        vec3 mossRgb = rockLayer(rockMossColor, mossPoint, weights) * vec3(1.24,1.14,.82);
+        vec3 mossRgb = mix(rockLayer(rockMossColor, mossPoint, weights),
+          rockLayer(rockFeatherMoss, mossPoint*.77, weights), .71) * vec3(1.38,1.28,1.06);
         diffuseColor.rgb = mix(diffuseColor.rgb * .86, mossRgb, mossCoverage);
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -378,6 +399,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   birch: SurfaceMaps;
   rock: SurfaceMaps;
   moss: SurfaceMaps;
+  featherMoss: THREE.Texture;
 }) {
   const group = new THREE.Group();
   const rng = randomFrom(99847);
@@ -400,16 +422,43 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   });
 
   const trunks = new THREE.MeshStandardMaterial({ map: maps.bark, normalMap: maps.barkNormal, normalScale: new THREE.Vector2(.72, .72), roughness: .94 });
+  const spruceBark = trunks.clone();
+  spruceBark.onBeforeCompile = (shader) => {
+    shader.uniforms.featherMoss = { value: maps.featherMoss };
+    shader.uniforms.trunkMoss = uniforms.moss;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSprucePosition; varying float vTrunkHeight;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSprucePosition = (modelMatrix * instanceMatrix * vec4(position,1.0)).xyz;
+        vTrunkHeight = position.y;
+      `);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSprucePosition;
+        varying float vTrunkHeight;
+        uniform float trunkMoss;
+        uniform sampler2D featherMoss;
+        ${surfaceNoiseGLSL}
+      `)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float barkLightness = dot(diffuseColor.rgb, vec3(.26,.63,.11));
+        float lichen = smoothstep(.59,.83,surfaceNoise(vSprucePosition.xy*5.4 + vSprucePosition.z*.9));
+        vec3 greyBark = barkLightness * vec3(1.48,1.46,1.38) + lichen * vec3(.058,.072,.053);
+        float mossFoot = (1.0-smoothstep(.01,.075,vTrunkHeight)) * trunkMoss;
+        vec3 mossFiber = texture2D(featherMoss,(vSprucePosition.xy + vSprucePosition.zy) * .72).rgb;
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb, greyBark, .88), mossFiber, mossFoot*.84);
+      `);
+  };
   const birch = new THREE.MeshStandardMaterial({
     map: maps.birch.color, normalMap: maps.birch.normal, roughnessMap: maps.birch.roughness,
     normalScale: new THREE.Vector2(.65, .65), roughness: .95,
   });
-  const rockMat = boulderMaterial(maps.rock, maps.moss, uniforms);
+  const rockMat = boulderMaterial(maps.rock, maps.moss, maps.featherMoss, uniforms);
   const rock = boulderGeometry();
 
   for (let i = 0; i < 740; i++) {
     const x = (rng() - .5) * (WORLD_SIZE - 2), z = (rng() - .5) * (WORLD_SIZE - 2);
-    if (pathDistance(x, z) < 1.67) continue;
+    if (pathDistance(x, z) < 1.67 || lakeRatio(x, z) < 1.014) continue;
     const size = .075 + Math.pow(rng(), 4.0) * 1.6;
     const entry = specimen(x, z, size, 0, 1.14 + rng() * .67);
     entry.y -= size * .28;
@@ -420,10 +469,36 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     rockSpecs.push(specimen(x, z, size, 0, 1.43));
     addObstacle(x, z, size * 1.17, 0);
   }
+  for (const [x, z, size, width] of [
+    [-1.6, -23.9, .39, 1.82], [-.75, -23.5, .26, 1.29], [-1.45, -20.6, .44, 1.26],
+    [-.15, -20.5, .16, 1.87], [14, -5.7, .86, 1.74], [26, -12, .42, 1.75],
+    [30, -25, .93, 1.92], [29, -30, .77, 1.69], [19, -42, .69, 1.27], [6, -39, .41, 1.57],
+  ]) {
+    const stone = specimen(x, z, size, 0, width);
+    stone.y -= size * .28;
+    rockSpecs.push(stone);
+    addObstacle(x, z, size * width * .75, 0);
+  }
+  const bankRng = randomFrom(17705);
+  for (let clump = 0; clump < 23; clump++) {
+    const angle = bankRng() * TAU;
+    const dx = Math.cos(angle) * lake.radiusX, dz = Math.sin(angle) * lake.radiusZ;
+    const edgeScale = 1 / lakeRatio(lake.x + dx, lake.z + dz);
+    const cx = lake.x + dx * edgeScale, cz = lake.z + dz * edgeScale;
+    for (let i = 0; i < 8; i++) {
+      const x = cx + (bankRng() - .5) * 2.5, z = cz + (bankRng() - .5) * 2.5;
+      if (pathDistance(x, z) < .85) continue;
+      const size = .033 + bankRng() ** 2.6 * .24;
+      rockSpecs.push({
+        x, z, y: heightAt(x, z) - size * .39, size, width: 1.05 + bankRng() * .95,
+        rank: 0, rotation: bankRng() * TAU, tone: .72 + bankRng() * .33,
+      });
+    }
+  }
 
   for (let i = 0; i < 100; i++) {
     const x = (rng() - .5) * 130, z = (rng() - .5) * 130;
-    if (pathDistance(x, z) > 2.4) branchSpecs.push(specimen(x, z, .27 + rng() * 1.05, 0));
+    if (pathDistance(x, z) > 2.4 && lakeRatio(x, z) > 1.1) branchSpecs.push(specimen(x, z, .27 + rng() * 1.05, 0));
   }
   branchSpecs.push(specimen(8.4, 7.2, 1.48, 0));
   batch(group, rock, rockMat, rockSpecs, true);
@@ -443,9 +518,9 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     for (let x = -70; x < 71; x += 2.65) {
       const px = x + rng() * 2.35, pz = z + rng() * 2.35;
       const grove = noise(px * .038, pz * .039 + 8);
-      if (pathDistance(px, pz) < 1.75 || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
+      if (pathDistance(px, pz) < 1.75 || lakeRatio(px, pz) < 1.08 || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
         rng() > .64 + grove * .19 - opening(px, pz) * .55) continue;
-      const kind = rng() < .12 + opening(px, pz) * .16 ? 2 : rng() < .22 - grove * .12 ? 1 : 0;
+      const kind = rng() < .095 + opening(px, pz) * .38 ? 2 : rng() < .22 - grove * .12 ? 1 : 0;
       const young = rng() < .16;
       const size = young ? 1.1 + rng() * 5.3 : 9 + rng() * (kind === 1 ? 13 : 10) + grove * 2;
       const distant = Math.max(Math.abs(px), Math.abs(pz)) > 49;
@@ -453,7 +528,15 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     }
   }
   for (const [x, z, size, kind] of [[-.5, 18, 16, 0], [8.4, 17.5, 18, 0], [-.8, 4.9, 17, 1], [8.8, 8.5, 17, 2], [-6, 10.8, 17, 0], [13, 6.7, 16, 0], [6.2, 2.7, 10, 0], [7.3, 13, 3.7, 0]]) {
-    placeTree(x, z, size, kind, .18);
+    if (lakeRatio(x, z) > 1.1) placeTree(x, z, size, kind, .18);
+  }
+  for (let i = 0; i < 19; i++) {
+    const angle = -.93 + i * .143;
+    const x = lake.x + Math.cos(angle) * (lake.radiusX + 3.2 + rng()*2.7);
+    const z = lake.z + Math.sin(angle) * (lake.radiusZ + 3.6 + rng()*2.1);
+    if (lakeRatio(x, z) > 1.085 && pathDistance(x, z) > 1.7) {
+      placeTree(x, z, 9.3 + rng()*5.9, i % 6 === 0 ? 0 : 2, .22);
+    }
   }
   for (const [kindIndex, kind] of treeKinds.entries()) {
     const material = foliage(kind, uniforms, .077);
@@ -462,7 +545,8 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const entries = trees[kindIndex][v].filter(e => (Math.max(Math.abs(e.x), Math.abs(e.z)) > 43) === distant);
         if (!entries.length) continue;
         const geometry = treeGeometry(kind, v, distant);
-        treeBatches.push(batch(group, geometry.wood, kind === 'birch' ? birch : trunks, entries, true));
+        const barkMaterial = kind === 'birch' ? birch : kind === 'spruce' ? spruceBark : trunks;
+        treeBatches.push(batch(group, geometry.wood, barkMaterial, entries, true));
         const crowns = batch(group, geometry.leaves, material, entries, true);
         crowns.mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
           depthPacking: THREE.RGBADepthPacking, map: material.map, alphaTest: material.alphaTest, side: THREE.DoubleSide,
@@ -479,7 +563,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const entries: Record<(typeof plantKinds)[number], Specimen[]> = { fern: [], bilberry: [], grass: [], moss: [] };
       for (let i = 0; i < 710; i++) {
         const x = cx + rng() * cell, z = cz + rng() * cell;
-        if (pathDistance(x, z) < .94 + rng() * .43) continue;
+        if (pathDistance(x, z) < .94 + rng() * .43 || lakeRatio(x, z) < 1.016) continue;
         const damp = moisture(x, z);
         const patch = noise(x * .22, z * .22 + 12);
         const roll = rng();

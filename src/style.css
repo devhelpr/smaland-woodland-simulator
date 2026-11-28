@@ -43,6 +43,8 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .presets button { display: flex; align-items: center; gap: 8px; border: 1px solid var(--rim); background: #272e25; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: #d1d5c9; }
 .presets button svg { width: 16px; height: 16px; }
+.presets button[data-preset="autumn"] { grid-column: 1 / -1; }
+.presets button[data-preset="autumn"][aria-pressed="true"] { color: #f2d299; border-color: #d4a86190; background: #4c3b27; }
 .presets button[aria-pressed="true"], .presets button:hover { border-color: #d5df9b68; color: var(--accent); background: #353d2b; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin-top: 7px; font-size: 14px; }
 .setting label { color: #d8dcd0; }
@@ -65,8 +67,12 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 h1 { font-family: Georgia, serif; font-weight: 400; font-size: clamp(51px, 6.65vw, 108px); letter-spacing: -.067em; line-height: .91; margin: 18px 0 17px; }
 h1 span { color: var(--accent); }
 #intro p { color: #e1e5d6; font-size: 16px; line-height: 1.5; max-width: 335px; margin: 0 0 24px; }
-#walk { display: inline-flex; align-items: center; gap: 10px; background: #dae6a1; color: #222b19; padding: 13px 17px; border: 1px solid #eaf2bb; border-radius: 8px; font-weight: 750; box-shadow: 0 5px 20px #131c11a6; }
+.intro-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#walk, #lake-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
+#walk { background: #dae6a1; color: #222b19; border: 1px solid #eaf2bb; box-shadow: 0 5px 20px #131c11a6; }
 #walk:hover:not(:disabled) { background: #eef5be; }
+#lake-view { color: #edf0df; border: 1px solid #d2e0b67a; background: #1c291bd6; }
+#lake-view:hover:not(:disabled) { color: #eaf2bb; background: #39442b; }
 .hud { position: absolute; inset: auto 28px 20px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; gap: 12px; }
 .controls-hint { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
 .controls-hint > span { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; color: #e2e6d7; }

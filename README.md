@@ -17,6 +17,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Houd **Shift** ingedrukt om te rennen. Gebruik **Esc** om te pauzeren en **R** om terug te keren naar het startpunt.
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
+- **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
 
 ## Opbouw
@@ -24,3 +25,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 Three.js rendert het terrein en de vegetatie met WebGL 2. De bodemmateriaalshader mengt aarde, mos en steen op basis van helling, hoogteverschillen rond het pad en lokale kleurvariatie. Bomen, rotsen en planten gebruiken GPU-instancing. Ondergroei wordt per terreinzone getoond en uitgedund op afstand. De bomen aan de bosrand hebben vereenvoudigde geometrie.
 
 De boom- en plantmodellen zijn procedureel. De simulator gebruikt CC0-materiaalkaarten voor kleur, reliëf en ruwheid. [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01), [Pine Bark](https://polyhaven.com/a/pine_bark), [Rock 01](https://polyhaven.com/a/rock_01), [Moss 004](https://ambientcg.com/view?id=Moss004) en [Birch Tree Bark](https://www.texturecan.com/details/221/).
+
+De meegeleverde foto's waren referentie voor de grijze sparrenschors met korstmos, de hangende takken, de beige paddenstoelen in groepjes en de weerspiegelde herfstberken. De kleurkaart [smaland-feather-moss.webp](public/textures/smaland-feather-moss.webp) is met de ingebouwde ImageGen-tool gemaakt op basis van IMG_5470 en wordt gebruikt op de bosbodem, rotsen en stamvoeten.
+
+> Use case: photorealistic-natural. Asset type: seamless square PBR base-color texture for real-time Three.js Swedish forest terrain. Use the reference photo only for the muted yellow-olive feather moss, dark soil and scattered rusty spruce needle colors from its ground. Generate an orthographic straight-down macro swatch of one square metre of densely interlocking Scandinavian feathermoss, with tiny leaf detail, irregular muted olive-green, yellow-green, and deep brown patches, a little thin dark twig litter and occasional tiny tan spruce needles. Fill the frame edge to edge; make all edges tile seamlessly on both axes. Flat diffuse albedo, soft neutral illumination, no cast or directional shadows, no large objects, no tree trunks, no horizon, no perspective, no labels or borders. A natural material scan, avoid saturation.

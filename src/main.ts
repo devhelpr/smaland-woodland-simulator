@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { configureTexture, heightAt, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
+import { configureTexture, heightAt, lake, lakeRatio, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
 import { birchTexture, makeVegetation } from './vegetation';
 import { makeSky, type SkyPalette } from './sky';
+import { makeLake } from './lake';
+import { makeForestFloor } from './forest-floor';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
@@ -16,6 +18,7 @@ const icons: Record<string, string> = {
   sliders: '<path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
   sunrise: '<path d="M3 18h18M5 22h14M7 18a5 5 0 0 1 10 0M12 3v5m-8 4 2 2m12 0 2-2"/>',
   sunset: '<path d="M3 18h18M6 21h12M8 18a4 4 0 0 1 8 0M12 3v5m-2-2 2 2 2-2M5 10l2 2m12-2-2 2"/>',
+  water: '<path d="M3 8c2.2 0 2.2-2 4.5-2S9.8 8 12 8s2.2-2 4.5-2S18.8 8 21 8M3 13c2.2 0 2.2-2 4.5-2s2.3 2 4.5 2 2.2-2 4.5-2 2.3 2 4.5 2M3 18c2.2 0 2.2-2 4.5-2s2.3 2 4.5 2 2.2-2 4.5-2 2.3 2 4.5 2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 1 1 .9-8.9 5.5 5.5 0 0 1 10.6 1.6A3.7 3.7 0 0 1 18 18Z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -40,6 +43,7 @@ const canvas = element<HTMLCanvasElement>('forest');
 const intro = element('intro');
 const notice = element('notice');
 const walkButton = element<HTMLButtonElement>('walk');
+const lakeButton = element<HTMLButtonElement>('lake-view');
 const qualitySelect = element<HTMLSelectElement>('quality');
 const panel = element('panel');
 const settingsButton = element('settings');
@@ -49,7 +53,7 @@ const touchControls = element('touch-controls');
 const coarse = matchMedia('(pointer: coarse)');
 
 type Quality = 'low' | 'balanced' | 'high';
-type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast';
+type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn';
 interface WeatherPreset {
   settings: { sun: number; light: number; fog: number; clouds: number; wind: number };
   azimuth: number;
@@ -78,6 +82,11 @@ const weather: Record<Preset, WeatherPreset> = {
     settings: { sun: 46, light: 22, fog: 48, clouds: 90, wind: 57 },
     azimuth: 2.61, mist: '#a2ada7', sunlight: '#d8e4ee', ambient: 1.91,
     palette: { horizon: '#bcc7c5', zenith: '#8295a4', glow: '#e0e8ed', cloudLight: '#e1e5e7', cloudShadow: '#8997a6' },
+  },
+  autumn: {
+    settings: { sun: 15, light: 91, fog: 12, clouds: 26, wind: 8 },
+    azimuth: -.88, mist: '#bcae9a', sunlight: '#ffc58b', ambient: 1.50,
+    palette: { horizon: '#d7cab0', zenith: '#5993c3', glow: '#ffac62', cloudLight: '#ffe5bf', cloudShadow: '#9a98a4' },
   },
 };
 const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68 };
@@ -238,18 +247,20 @@ async function init() {
     ]);
     return { color, normal, roughness };
   };
-  const [floor, moss, rock, birch, bark, barkNormal] = await Promise.all([
+  const [floor, moss, rock, birch, bark, barkNormal, featherMoss] = await Promise.all([
     loadSurface('floor', () => surfaceTexture('floor')),
     loadSurface('moss', () => surfaceTexture('moss')),
     loadSurface('rock', () => surfaceTexture('rock')),
     loadSurface('birch', birchTexture),
     asset('bark', true, () => surfaceTexture('floor')),
     asset('bark-normal', false, neutralNormal),
+    asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
   ]);
-  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 } };
-  scene.add(makeTerrain(terrainMaterial(uniforms, floor, moss, rock.color)));
-  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss });
-  scene.add(forest.group);
+  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 } };
+  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, featherMoss });
+  const forestFloor = makeForestFloor();
+  const water = makeLake(uniforms, sunDirection, sun.color);
+  scene.add(makeTerrain(terrainMaterial(uniforms, floor, moss, featherMoss, rock.color)), forest.group, forestFloor.group, water.surface);
 
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
@@ -258,6 +269,7 @@ async function init() {
   let walking = false, locking = false, hasWalked = false, dragMode = false;
   let drag: { id: number; x: number; y: number } | null = null;
   let detailDistance = 39;
+  let reflectionSize = 960;
   let detailDirty = true;
   let previousDetailX = Infinity, previousDetailZ = Infinity;
   let previousShadowX = Infinity, previousShadowZ = Infinity;
@@ -265,14 +277,17 @@ async function init() {
   const keys = new Set<string>();
   const isActive = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
 
-  function spawn() {
-    player.z = SPAWN_Z;
-    player.x = pathX(player.z);
-    yaw = -.085;
-    pitch = -.085;
+  function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number }) {
+    player.x = viewpoint.x;
+    player.z = viewpoint.z;
+    yaw = viewpoint.yaw;
+    pitch = viewpoint.pitch;
     stride = 0;
     camera.position.set(player.x, heightAt(player.x, player.z) + 1.69, player.z);
     camera.rotation.set(pitch, yaw, 0);
+  }
+  function spawn() {
+    moveTo({ x: pathX(SPAWN_Z), z: SPAWN_Z, yaw: -.085, pitch: -.085 });
   }
   spawn();
 
@@ -282,6 +297,7 @@ async function init() {
     camera.fov = w < 650 ? 73 : 64;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    water.resize(reflectionSize, Math.max(.1, camera.aspect));
   }
 
   function updateShadow() {
@@ -301,12 +317,16 @@ async function init() {
     if (!changed || ['moss', 'plants'].includes(changed)) detailDirty = true;
     uniforms.moss.value = config.moss / 100;
     uniforms.wind.value = config.wind / 100;
+    const autumn = preset === 'autumn';
+    uniforms.autumn.value = Number(autumn);
+    if (!changed || changed === 'plants') forestFloor.apply(autumn, config.plants / 100);
     const mood = weather[preset];
     fog.color.set(mood.mist);
     fog.density = .005 + config.fog * .00044;
     const light = config.light / 100;
     sun.color.set(mood.sunlight);
     sun.intensity = .08 + 3.7 * light ** 1.29;
+    water.setLight(light);
     ambientLight.intensity = mood.ambient;
     skydome.setAtmosphere(mood.palette, config.clouds / 100, light);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
@@ -323,6 +343,7 @@ async function init() {
       sun.shadow.map = null;
     }
     detailDistance = { low: 25, balanced: 37, high: 54 }[quality];
+    reflectionSize = { low: 448, balanced: 960, high: 1408 }[quality];
     detailDirty = true;
     updateShadow();
     resize();
@@ -379,6 +400,11 @@ async function init() {
     }
   }
   walkButton.addEventListener('click', start);
+  lakeButton.addEventListener('click', () => {
+    if (!worldReady || walking || locking) return;
+    moveTo(lake.viewpoint);
+    start();
+  });
   element('stop-touch').addEventListener('click', pause);
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
@@ -461,6 +487,7 @@ async function init() {
       const z = THREE.MathUtils.clamp(player.z + dz, -edge, edge);
       const density = config.trees / 100;
       const moveAllowed = (px: number, pz: number) => {
+        if (lakeRatio(px, pz) < 1.012) return false;
         // Let the walker leave a tree if density changes while standing inside its footprint.
         return !forest.collides(px, pz, density) || forest.collides(player.x, player.z, density);
       };
@@ -490,7 +517,7 @@ async function init() {
     lastTime = now;
     uniforms.time.value += delta;
     updateCamera(delta);
-    skydome.update(camera.position, uniforms.wind.value, delta);
+    skydome.update(uniforms.wind.value, delta);
     if (detailDirty || Math.hypot(previousDetailX - player.x, previousDetailZ - player.z) > 2.6) {
       forest.detail(player.x, player.z, config.plants / 100, config.moss / 100, detailDistance);
       previousDetailX = player.x;
@@ -502,6 +529,7 @@ async function init() {
     if (frames++ === 0) {
       worldReady = true;
       walkButton.disabled = false;
+      lakeButton.disabled = false;
       notice.hidden = true;
     }
   });
@@ -510,10 +538,12 @@ async function init() {
     event.preventDefault();
     pause();
     walkButton.disabled = true;
+    lakeButton.disabled = true;
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     walkButton.disabled = false;
+    lakeButton.disabled = false;
     updateShadow();
     notice.hidden = true;
   });

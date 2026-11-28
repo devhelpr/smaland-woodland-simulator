@@ -3,6 +3,10 @@ import { createNoise2D } from 'simplex-noise';
 
 export const WORLD_SIZE = 144;
 export const SPAWN_Z = 20;
+export const lake = {
+  x: 14, z: -24, radiusX: 14.4, radiusZ: 17.5, level: .35, depth: 2.15,
+  viewpoint: { x: -2.9, z: -22, yaw: -1.63, pitch: -.055 },
+};
 
 export function randomFrom(seed: number) {
   return () => {
@@ -15,9 +19,34 @@ export function randomFrom(seed: number) {
 
 export const noise = createNoise2D(randomFrom(1268));
 export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.sin(z * .117);
-export const pathDistance = (x: number, z: number) => Math.abs(x - pathX(z));
+const spurStart = { x: pathX(-13), z: -13 };
+const spurX = lake.viewpoint.x - spurStart.x, spurZ = lake.viewpoint.z - spurStart.z;
+
+export function pathDistance(x: number, z: number) {
+  const along = THREE.MathUtils.clamp(((x - spurStart.x) * spurX + (z - spurStart.z) * spurZ) / (spurX ** 2 + spurZ ** 2), 0, 1);
+  const spur = Math.hypot(x - spurStart.x - spurX * along, z - spurStart.z - spurZ * along) + .33;
+  return Math.min(Math.abs(x - pathX(z)), spur);
+}
+
+export function lakeRatio(x: number, z: number) {
+  const nx = (x - lake.x) / lake.radiusX, nz = (z - lake.z) / lake.radiusZ;
+  const angle = Math.atan2(nz, nx);
+  const outline = 1 + Math.sin(angle * 3 + .4) * .097 + Math.sin(angle * 5 - 1.7) * .065
+    + Math.sin(angle * 8 + .6) * .023 + Math.sin(angle * 13 - 1.1) * .024 + Math.sin(angle * 21 + 2.4) * .013;
+  return Math.hypot(nx, nz) / outline;
+}
+
+export const lakeRatioGLSL = `
+float lakeRatio(vec2 point) {
+  vec2 offset = (point - vec2(${lake.x.toFixed(1)}, ${lake.z.toFixed(1)})) / vec2(${lake.radiusX}, ${lake.radiusZ});
+  float angle = atan(offset.y, offset.x + 1e-6);
+  float outline = 1.0 + sin(angle*3.0+.4)*.097 + sin(angle*5.0-1.7)*.065
+    + sin(angle*8.0+.6)*.023 + sin(angle*13.0-1.1)*.024 + sin(angle*21.0+2.4)*.013;
+  return length(offset) / outline;
+}
+`;
 export const moisture = (x: number, z: number) => noise(x * .044 + 18, z * .044 + 2) * .5 + .5;
-export const opening = (x: number, z: number) => Math.max(0, 1 - Math.hypot((x - 12) / 16, (z + 15) / 24));
+export const opening = (x: number, z: number) => 1 - THREE.MathUtils.smoothstep(lakeRatio(x, z), 1.04, 1.52);
 
 export function heightAt(x: number, z: number) {
   const warp = noise(x * .031, z * .031) * 5;
@@ -25,13 +54,18 @@ export function heightAt(x: number, z: number) {
   const rolling = noise(x * .063 + 8, z * .063) * .72;
   const micro = noise(x * .23, z * .23) * .23 + noise(x * .59, z * .59) * .048;
   const edge = THREE.MathUtils.smoothstep(pathDistance(x, z), .6, 2.6);
-  return broad + rolling + micro * (.15 + edge * .85) - .13 * (1 - edge);
+  const ground = broad + rolling + micro * (.15 + edge * .85) - .13 * (1 - edge);
+  const shore = lakeRatio(x, z);
+  if (shore > 1.39) return ground;
+  const basin = lake.level + (shore - 1) * (shore < 1 ? lake.depth : 4.1);
+  return THREE.MathUtils.lerp(basin, ground, THREE.MathUtils.smoothstep(shore, 1.03, 1.39));
 }
 
 export interface MaterialSettings {
   moss: { value: number };
   time: { value: number };
   wind: { value: number };
+  autumn: { value: number };
 }
 
 export interface SurfaceMaps {
@@ -52,13 +86,13 @@ float surfaceNoise(vec2 p) {
 }
 `;
 
-export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, granite: THREE.Texture) {
+export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: THREE.Texture) {
   const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      mossCover: settings.moss,
+      mossCover: settings.moss, autumnAmount: settings.autumn,
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite },
-      mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness },
+      mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vForestWorld; varying vec3 vForestNormal;')
@@ -67,9 +101,10 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       .replace('#include <common>', `#include <common>
         varying vec3 vForestWorld;
         varying vec3 vForestNormal;
-        uniform float mossCover;
-        uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex;
+        uniform float mossCover, autumnAmount;
+        uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         ${surfaceNoiseGLSL}
+        ${lakeRatioGLSL}
         vec3 blendTex(sampler2D tex, vec3 p, vec3 weights) {
           return texture2D(tex, p.zy).rgb * weights.x
                + texture2D(tex, p.xz).rgb * weights.y
@@ -84,16 +119,29 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float damp = surfaceNoise(p*.23 + vec2(8.0, 3.0));
         float mossPattern = damp*.54 + surfaceNoise(p*1.52)*.33 + surfaceNoise(p*7.3)*.13;
         float trail = 3.8 * sin((p.y - 4.0)*.063) + 2.8 * sin(p.y*.117);
-        float edge = abs(p.x - trail) + .49*(surfaceNoise(p*1.3)-.5);
+        vec2 fromSpur = p - vec2(${spurStart.x.toFixed(5)}, ${spurStart.z.toFixed(5)});
+        vec2 spurVector = vec2(${spurX.toFixed(5)}, ${spurZ.toFixed(5)});
+        float spur = length(fromSpur - spurVector * clamp(dot(fromSpur,spurVector)/dot(spurVector,spurVector),0.0,1.0)) + .33;
+        float edge = min(abs(p.x - trail), spur) + .49*(surfaceNoise(p*1.3)-.5);
         float dirt = 1.0 - smoothstep(.38, 1.29, edge + .28*damp + .22*surfaceNoise(p*5.3));
         float cover = smoothstep(.43, .75, mossPattern + (mossCover-.45)*.64) * (1.0-dirt*.98) * smoothstep(0.0, .25, mossCover);
+        float shore = lakeRatio(p) - 1.0;
+        float bankTexture = surfaceNoise(p*2.9)*.67 + surfaceNoise(p*7.3)*.33;
+        float wetBank = 1.0 - smoothstep(-.015, .105, shore + .095*(bankTexture-.5));
+        cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
         float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
         vec3 soilPoint = vForestWorld * vec3(.68, .68, -.68);
         vec3 mossPoint = vForestWorld * vec3(.96, .96, -.96);
-        vec3 soil = blendTex(floorTex, soilPoint, weights) * mix(vec3(.74,.77,.68),vec3(1.32,1.20,1.08),dirt);
-        vec3 green = blendTex(mossTex, mossPoint, weights) * mix(vec3(.62,.72,.53),vec3(1.10,1.18,.79),mossPattern);
+        vec3 soil = blendTex(floorTex, soilPoint, weights) * mix(vec3(.83,.85,.78),vec3(1.30,1.31,1.29),dirt);
+        float gravel = (1.0 - smoothstep(.035,.16,abs(shore))) * smoothstep(.53,.76,bankTexture);
+        soil = mix(soil, texture2D(stoneTex,p*1.9).rgb*.73, gravel*.53);
+        soil *= mix(vec3(1.0), vec3(.65,.70,.67), wetBank);
+        vec3 feather = blendTex(featherTex, mossPoint*.77, weights);
+        vec3 green = mix(blendTex(mossTex, mossPoint, weights), feather * vec3(1.36, 1.31, 1.16), .79);
+        green *= mix(vec3(.83,.90,.76),vec3(1.26,1.24,1.03),mossPattern);
+        soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - dirt*.74));
         vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights) * .76;
-        diffuseColor.rgb *= mix(mix(soil, green, cover), rock, stone) * mix(.69, 1.10, damp);
+        diffuseColor.rgb *= mix(mix(soil, green, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 soilNormal = texture2D(normalMap, soilPoint.xz).xyz * 2.0 - 1.0;
@@ -106,7 +154,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       .replace('#include <roughnessmap_fragment>', `
         float soilRoughness = texture2D(roughnessMap, soilPoint.xz).g;
         float mossRoughness = texture2D(mossRoughTex, mossPoint.xz).g;
-        float roughnessFactor = clamp(mix(soilRoughness, mossRoughness, cover) * (.97 - .16*damp), .56, .97);
+        float roughnessFactor = clamp(mix(soilRoughness, mossRoughness, cover) * (.97 - .16*damp) - .18*wetBank, .43, .97);
       `);
   };
   return material;
