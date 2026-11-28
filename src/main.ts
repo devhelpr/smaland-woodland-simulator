@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { configureTexture, heightAt, lake, lakeRatio, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
+import { configureTexture, heightAt, lake, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
 import { birchTexture, makeVegetation } from './vegetation';
 import { makeSky, type SkyPalette } from './sky';
 import { makeLake } from './lake';
 import { makeForestFloor } from './forest-floor';
+import { makeStructures } from './structures';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
@@ -260,11 +261,13 @@ async function init() {
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, featherMoss });
   const forestFloor = makeForestFloor();
   const water = makeLake(uniforms, sunDirection, sun.color);
-  scene.add(makeTerrain(terrainMaterial(uniforms, floor, moss, featherMoss, rock.color)), forest.group, forestFloor.group, water.surface);
+  const terrain = makeTerrain(terrainMaterial(uniforms, floor, moss, featherMoss, rock.color));
+  const structures = makeStructures(bark,barkNormal);
+  scene.add(terrain.group,forest.group,forestFloor.group,water.surface,structures.group);
 
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
-  const player = { x: 0, z: 0 };
+  const player = { x: 0, z: 0, feet: 0 };
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
   let walking = false, locking = false, hasWalked = false, dragMode = false;
   let drag: { id: number; x: number; y: number } | null = null;
@@ -272,6 +275,7 @@ async function init() {
   let reflectionSize = 960;
   let detailDirty = true;
   let previousDetailX = Infinity, previousDetailZ = Infinity;
+  let previousTerrainX = Infinity, previousTerrainZ = Infinity;
   let previousShadowX = Infinity, previousShadowZ = Infinity;
   let previousBearing = -1;
   const keys = new Set<string>();
@@ -283,7 +287,8 @@ async function init() {
     yaw = viewpoint.yaw;
     pitch = viewpoint.pitch;
     stride = 0;
-    camera.position.set(player.x, heightAt(player.x, player.z) + 1.69, player.z);
+    player.feet = heightAt(player.x,player.z);
+    camera.position.set(player.x, player.feet + 1.69, player.z);
     camera.rotation.set(pitch, yaw, 0);
   }
   function spawn() {
@@ -486,17 +491,23 @@ async function init() {
       const x = THREE.MathUtils.clamp(player.x + dx, -edge, edge);
       const z = THREE.MathUtils.clamp(player.z + dz, -edge, edge);
       const density = config.trees / 100;
-      const moveAllowed = (px: number, pz: number) => {
-        if (lakeRatio(px, pz) < 1.012) return false;
+      const move = (px: number, pz: number) => {
+        const support = structures.step(px,pz,player.feet);
+        if (support === null) return false;
         // Let the walker leave a tree if density changes while standing inside its footprint.
-        return !forest.collides(px, pz, density) || forest.collides(player.x, player.z, density);
+        if (forest.collides(px,pz,density) && !forest.collides(player.x,player.z,density)) return false;
+        const changed = px !== player.x || pz !== player.z;
+        player.x = px;
+        player.z = pz;
+        player.feet = support;
+        return changed;
       };
-      if (dx && moveAllowed(x, player.z)) { moved ||= x !== player.x; player.x = x; }
-      if (dz && moveAllowed(player.x, z)) { moved ||= z !== player.z; player.z = z; }
+      if (dx) moved = move(x,player.z);
+      if (dz) moved = move(player.x,z) || moved;
       if (moved) stride += speed * delta * 4.15;
     }
     const bob = moved && !matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.sin(stride) * .032 : 0;
-    const eye = heightAt(player.x, player.z) + 1.69 + bob;
+    const eye = player.feet + 1.69 + bob;
     camera.position.set(player.x, THREE.MathUtils.damp(camera.position.y, eye, 13, delta), player.z);
     camera.rotation.set(pitch, yaw, 0);
     const bearing = (Math.round(-THREE.MathUtils.radToDeg(yaw)) % 360 + 360) % 360;
@@ -518,6 +529,11 @@ async function init() {
     uniforms.time.value += delta;
     updateCamera(delta);
     skydome.update(uniforms.wind.value, delta);
+    if (Math.hypot(previousTerrainX-player.x,previousTerrainZ-player.z) > 10) {
+      terrain.update(player.x,player.z);
+      previousTerrainX = player.x;
+      previousTerrainZ = player.z;
+    }
     if (detailDirty || Math.hypot(previousDetailX - player.x, previousDetailZ - player.z) > 2.6) {
       forest.detail(player.x, player.z, config.plants / 100, config.moss / 100, detailDistance);
       previousDetailX = player.x;

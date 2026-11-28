@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { dock, towerApproach, towers } from './landmarks';
 
-export const WORLD_SIZE = 144;
+export const WORLD_SIZE = 456;
+export const CORE_SIZE = 144;
 export const SPAWN_Z = 20;
 export const lake = {
   x: 14, z: -24, radiusX: 14.4, radiusZ: 17.5, level: .35, depth: 2.15,
-  viewpoint: { x: -2.9, z: -22, yaw: -1.63, pitch: -.055 },
+  viewpoint: { x: dock.x - .62, z: dock.z, yaw: -Math.PI / 2, pitch: -.17 },
 };
 
 export function randomFrom(seed: number) {
@@ -18,15 +20,49 @@ export function randomFrom(seed: number) {
 }
 
 export const noise = createNoise2D(randomFrom(1268));
-export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.sin(z * .117);
-const spurStart = { x: pathX(-13), z: -13 };
-const spurX = lake.viewpoint.x - spurStart.x, spurZ = lake.viewpoint.z - spurStart.z;
+export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.sin(z * .117)
+  + THREE.MathUtils.smoothstep(Math.abs(z), 45, 95) * (16 * Math.sin(z * .020) + 8 * Math.sin(z * .039));
+
+type Point = readonly [number, number];
+const lineTo = (z: number): Point => [pathX(z), z];
+const toTower = (i: number): Point => {
+  const { x, z, angle } = towers[i];
+  return [x + Math.sin(angle)*towerApproach, z + Math.cos(angle)*towerApproach];
+};
+const tracks: Point[][] = [
+  [lineTo(-13), [-2.9, -22], [dock.x - .62, dock.z], [dock.x, dock.z]],
+  [lineTo(9), [11, 10], toTower(0)],
+  [lineTo(36), [-27, 34], [-53, 45], [-71, 46], toTower(1), [-112, 64], [-161, 100], [-195, 138]],
+  [lineTo(-63), [22, -71], [50, -83], toTower(2), [111, -117], [148, -146], [182, -162]],
+  [lineTo(-87), [-40, -104], [-71, -111], [-95, -128], toTower(3), [-158, -162], [-190, -182]],
+];
+const segments = tracks.flatMap(track => track.slice(1).map(([endX,endZ], i) => {
+  const [x,z] = track[i];
+  const dx = endX-x, dz = endZ-z;
+  return { x, z, dx, dz, lengthSquared: dx*dx + dz*dz };
+}));
+
+const hills = [
+  [24, 9, 8, 16, 24], [-26, 13, 5.0, 22, 36],
+  [-103, 56, 22, 49, 39], [84, -111, 28, 54, 39],
+  [-132, -144, 33, 63, 47], [99, 127, 23, 44, 58],
+  [164, 18, 24, 42, 53], [-180, 142, 29, 44, 54],
+];
 
 export function pathDistance(x: number, z: number) {
-  const along = THREE.MathUtils.clamp(((x - spurStart.x) * spurX + (z - spurStart.z) * spurZ) / (spurX ** 2 + spurZ ** 2), 0, 1);
-  const spur = Math.hypot(x - spurStart.x - spurX * along, z - spurStart.z - spurZ * along) + .33;
-  return Math.min(Math.abs(x - pathX(z)), spur);
+  const main = Math.abs(x - pathX(z));
+  let branchSquared = Infinity;
+  for (const segment of segments) {
+    const localX = x - segment.x, localZ = z - segment.z;
+    const along = THREE.MathUtils.clamp((localX * segment.dx + localZ * segment.dz) / segment.lengthSquared, 0, 1);
+    branchSquared = Math.min(branchSquared, (localX - segment.dx*along)**2 + (localZ - segment.dz*along)**2);
+  }
+  return Math.min(main, Math.sqrt(branchSquared) + .28);
 }
+
+const branchGLSL = segments.map(({x,z,dx,dz}) =>
+  `distanceToTrail(p - vec2(${x.toFixed(5)},${z.toFixed(5)}),vec2(${dx.toFixed(5)},${dz.toFixed(5)}))`)
+  .reduce((a,b) => `min(${a},${b})`);
 
 export function lakeRatio(x: number, z: number) {
   const nx = (x - lake.x) / lake.radiusX, nz = (z - lake.z) / lake.radiusZ;
@@ -39,10 +75,12 @@ export function lakeRatio(x: number, z: number) {
 export const lakeRatioGLSL = `
 float lakeRatio(vec2 point) {
   vec2 offset = (point - vec2(${lake.x.toFixed(1)}, ${lake.z.toFixed(1)})) / vec2(${lake.radiusX}, ${lake.radiusZ});
+  float radius = length(offset);
+  if (radius > 1.75) return radius;
   float angle = atan(offset.y, offset.x + 1e-6);
   float outline = 1.0 + sin(angle*3.0+.4)*.097 + sin(angle*5.0-1.7)*.065
     + sin(angle*8.0+.6)*.023 + sin(angle*13.0-1.1)*.024 + sin(angle*21.0+2.4)*.013;
-  return length(offset) / outline;
+  return radius / outline;
 }
 `;
 export const moisture = (x: number, z: number) => noise(x * .044 + 18, z * .044 + 2) * .5 + .5;
@@ -54,7 +92,13 @@ export function heightAt(x: number, z: number) {
   const rolling = noise(x * .063 + 8, z * .063) * .72;
   const micro = noise(x * .23, z * .23) * .23 + noise(x * .59, z * .59) * .048;
   const edge = THREE.MathUtils.smoothstep(pathDistance(x, z), .6, 2.6);
-  const ground = broad + rolling + micro * (.15 + edge * .85) - .13 * (1 - edge);
+  let upland = noise(x*.018 + 6, z*.018 - 11) * 4.8 * THREE.MathUtils.smoothstep(Math.hypot(x,z), 56, 112);
+  for (const [cx,cz,rise,rx,rz] of hills) {
+    const slope = ((x - cx) / rx)**2 + ((z - cz) / rz)**2;
+    if (slope < 5) upland += rise * Math.exp(-slope * 1.55) * (1 - THREE.MathUtils.smoothstep(slope, 3.8, 5));
+  }
+  const ground = broad + rolling + upland + micro * (.15 + edge * .85) - .13 * (1 - edge);
+  if (Math.abs(x-lake.x) > lake.radiusX*1.73 || Math.abs(z-lake.z) > lake.radiusZ*1.73) return ground;
   const shore = lakeRatio(x, z);
   if (shore > 1.39) return ground;
   const basin = lake.level + (shore - 1) * (shore < 1 ? lake.depth : 4.1);
@@ -105,6 +149,10 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         ${surfaceNoiseGLSL}
         ${lakeRatioGLSL}
+        float distanceToTrail(vec2 local, vec2 dir) {
+          vec2 delta = local - dir * clamp(dot(local,dir) / dot(dir,dir),0.0,1.0);
+          return dot(delta,delta);
+        }
         vec3 blendTex(sampler2D tex, vec3 p, vec3 weights) {
           return texture2D(tex, p.zy).rgb * weights.x
                + texture2D(tex, p.xz).rgb * weights.y
@@ -118,11 +166,10 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         weights /= dot(weights, vec3(1.0));
         float damp = surfaceNoise(p*.23 + vec2(8.0, 3.0));
         float mossPattern = damp*.54 + surfaceNoise(p*1.52)*.33 + surfaceNoise(p*7.3)*.13;
-        float trail = 3.8 * sin((p.y - 4.0)*.063) + 2.8 * sin(p.y*.117);
-        vec2 fromSpur = p - vec2(${spurStart.x.toFixed(5)}, ${spurStart.z.toFixed(5)});
-        vec2 spurVector = vec2(${spurX.toFixed(5)}, ${spurZ.toFixed(5)});
-        float spur = length(fromSpur - spurVector * clamp(dot(fromSpur,spurVector)/dot(spurVector,spurVector),0.0,1.0)) + .33;
-        float edge = min(abs(p.x - trail), spur) + .49*(surfaceNoise(p*1.3)-.5);
+        float trail = 3.8 * sin((p.y - 4.0)*.063) + 2.8 * sin(p.y*.117)
+          + smoothstep(45.0,95.0,abs(p.y)) * (16.0*sin(p.y*.020) + 8.0*sin(p.y*.039));
+        float pathEdge = min(abs(p.x - trail), sqrt(${branchGLSL}) + .28);
+        float edge = pathEdge + .49*(surfaceNoise(p*1.3)-.5);
         float dirt = 1.0 - smoothstep(.38, 1.29, edge + .28*damp + .22*surfaceNoise(p*5.3));
         float cover = smoothstep(.43, .75, mossPattern + (mossCover-.45)*.64) * (1.0-dirt*.98) * smoothstep(0.0, .25, mossCover);
         float shore = lakeRatio(p) - 1.0;
@@ -161,30 +208,61 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
 }
 
 export function makeTerrain(material: THREE.Material) {
-  const terrain = new THREE.Group();
+  const group = new THREE.Group();
   const chunkSize = 24;
-  for (let z = -WORLD_SIZE / 2; z < WORLD_SIZE / 2; z += chunkSize) {
-    for (let x = -WORLD_SIZE / 2; x < WORLD_SIZE / 2; x += chunkSize) {
-      const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, 48, 48);
-      geometry.rotateX(-Math.PI / 2);
-      const positions = geometry.attributes.position;
-      const normals = geometry.attributes.normal;
-      for (let i = 0; i < positions.count; i++) {
-        const px = x + chunkSize / 2 + positions.getX(i);
-        const pz = z + chunkSize / 2 + positions.getZ(i);
-        positions.setY(i, heightAt(px, pz));
-        const dx = (heightAt(px + .16, pz) - heightAt(px - .16, pz)) / .32;
-        const dz = (heightAt(px, pz + .16) - heightAt(px, pz - .16)) / .32;
-        const length = Math.hypot(dx, 1, dz);
-        normals.setXYZ(i, -dx / length, 1 / length, -dz / length);
+  const half = WORLD_SIZE / 2;
+  const chunks = new Map<string, THREE.Mesh>();
+  const indexOf = (value: number) => Math.floor((value + half) / chunkSize);
+  const distance = 153;
+
+  function createChunk(x: number, z: number) {
+    const centerX = x + chunkSize / 2, centerZ = z + chunkSize / 2;
+    const fine = Math.hypot(centerX, centerZ + 10) < 66;
+    const resolution = fine ? 48 : 24;
+    const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, resolution, resolution);
+    geometry.rotateX(-Math.PI / 2);
+    const { position, normal } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const px = centerX + position.getX(i);
+      const pz = centerZ + position.getZ(i);
+      let y = heightAt(px, pz);
+      if (fine) {
+        const row = Math.floor(i / (resolution + 1)), col = i % (resolution + 1);
+        // Match the one-meter edge samples even when the neighboring tile is coarser.
+        if ((row === 0 || row === resolution) && col % 2) y = (heightAt(px - .5, pz) + heightAt(px + .5, pz)) * .5;
+        if ((col === 0 || col === resolution) && row % 2) y = (heightAt(px, pz - .5) + heightAt(px, pz + .5)) * .5;
       }
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(x + chunkSize / 2, 0, z + chunkSize / 2);
-      mesh.receiveShadow = true;
-      terrain.add(mesh);
+      position.setY(i, y);
+      const dx = (heightAt(px + .16, pz) - heightAt(px - .16, pz)) / .32;
+      const dz = (heightAt(px, pz + .16) - heightAt(px, pz - .16)) / .32;
+      const length = Math.hypot(dx, 1, dz);
+      normal.setXYZ(i, -dx / length, 1 / length, -dz / length);
+    }
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(centerX, 0, centerZ);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  function update(px: number, pz: number) {
+    for (const [key, mesh] of chunks) {
+      if (Math.hypot(mesh.position.x - px, mesh.position.z - pz) <= distance + chunkSize * 1.8) continue;
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      chunks.delete(key);
+    }
+    const maxIndex = WORLD_SIZE / chunkSize - 1;
+    for (let iz = Math.max(0,indexOf(pz-distance)); iz <= Math.min(maxIndex,indexOf(pz+distance)); iz++) {
+      for (let ix = Math.max(0,indexOf(px-distance)); ix <= Math.min(maxIndex,indexOf(px+distance)); ix++) {
+        const x = ix*chunkSize-half, z = iz*chunkSize-half, key = `${ix},${iz}`;
+        if (chunks.has(key) || Math.hypot(x+chunkSize*.5-px,z+chunkSize*.5-pz) > distance) continue;
+        const chunk = createChunk(x,z);
+        chunks.set(key,chunk);
+        group.add(chunk);
+      }
     }
   }
-  return terrain;
+  return { group, update };
 }
 
 export function surfaceTexture(kind: 'floor' | 'rock' | 'moss') {

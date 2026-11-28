@@ -1,6 +1,6 @@
 # Småland Bossimulator
 
-Een first-person wandelbos van 144 × 144 meter, geïnspireerd op de bossen rond Holmahult. Terrein, bomen en ondergroei worden met een vaste seed opgebouwd.
+Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen rond Holmahult. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd.
 
 ## Starten
 
@@ -18,6 +18,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
 - **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
+- Aan de westelijke oever ligt een beloopbare houten steiger. Zijpaden leiden naar vier houten uitkijktorens die je via hun trappen kunt beklimmen. Het eerste zijpad naar een toren ligt rechts van het startpunt, op de route naar het meer.
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
 
 ## Opbouw
