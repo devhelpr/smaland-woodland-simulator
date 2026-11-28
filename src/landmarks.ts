@@ -9,6 +9,10 @@ export const towerApproach = 6.2;
 
 export const dock = { x: -2.75, z: -25.5, length: 8.5, width: 1.45, rise: .32 };
 
+export const sunsetOverlook = {
+  x: 32.4, z: -23.5, azimuth: -1.54,
+};
+
 export const erratics = [
   { x: -13, z: 13, size: 2.8, width: 1.38 },
   { x: -15.5, z: 14.3, size: 1.38, width: 1.16 },

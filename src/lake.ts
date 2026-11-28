@@ -71,6 +71,10 @@ const waterShader = {
       vec3 halfDirection = normalize(sunDirection + viewDirection);
       float glint = pow(max(dot(normal, halfDirection), 0.0), 650.0);
       waterColor += sunTint * glint * sunStrength * .33 * shoreline;
+      float lowSun = 1.0 - smoothstep(.08,.34,sunDirection.y);
+      float highlight = smoothstep(.36,1.18,dot(reflectedScene,vec3(.21,.72,.07)));
+      float shimmer = .36 + .64 * smoothstep(.23,.86,surfaceNoise(p*vec2(12.8,6.3) + vec2(travel*.64,-travel*.38)));
+      waterColor += sunTint*vec3(1.0,.84,.58) * glint * shimmer * highlight * lowSun * sunStrength * shoreline * .47;
 
       gl_FragColor = vec4(waterColor, opacity);
       #include <tonemapping_fragment>

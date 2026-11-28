@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
-import { erratics, towers } from './landmarks';
+import { erratics, sunsetOverlook, towers } from './landmarks';
 
 type TreeKind = 'spruce' | 'pine' | 'birch';
 type AssetKind = TreeKind | 'fern' | 'bilberry' | 'grass' | 'moss';
@@ -412,7 +412,15 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   const rockSpecs: Specimen[] = [];
   const branchSpecs: Specimen[] = [];
   const keepClear = (x: number, z: number) => towers.some(t => (t.x - x)**2 + (t.z - z)**2 < 42)
-    || erratics.some(r => (r.x - x)**2 + (r.z - z)**2 < (r.size*r.width*.76)**2);
+    || erratics.some(r => (r.x - x)**2 + (r.z - z)**2 < (r.size*r.width*.76)**2)
+    || (sunsetOverlook.x-x)**2 + (sunsetOverlook.z-z)**2 < 9;
+  const sunsetEast = Math.sin(sunsetOverlook.azimuth), sunsetSouth = Math.cos(sunsetOverlook.azimuth);
+  const sunSightline = (x: number, z: number) => {
+    const dx = x - sunsetOverlook.x, dz = z - sunsetOverlook.z;
+    const distance = dx*sunsetEast + dz*sunsetSouth;
+    const sideways = dx*sunsetSouth - dz*sunsetEast;
+    return distance > -2 && distance < 116 && Math.abs(sideways) < 2.4 + distance*.025;
+  };
 
   const addObstacle = (x: number, z: number, radius: number, rank: number) => {
     const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
@@ -520,6 +528,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   const variantCount = 5;
   const trees = Array.from({ length: treeKinds.length }, () => Array.from({ length: variantCount }, () => [] as Specimen[]));
   const placeTree = (x: number, z: number, size: number, kind: number, rank: number) => {
+    if (sunSightline(x,z) || (x-sunsetOverlook.x)**2 + (z-sunsetOverlook.z)**2 < 12) return;
     const entry = specimen(x, z, size, rank, .73 + rng() * .42);
     trees[kind][Math.floor(rng() * variantCount)].push(entry);
     addObstacle(x, z, size * (kind === 2 ? .012 : .018), rank);
@@ -621,7 +630,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       for (let x = minX; x < maxX; x += 3.35) {
         const px = x + local()*3.15, pz = z + local()*3.15;
         const grove = noise(px*.028,pz*.028+8);
-        if (px >= maxX || pz >= maxZ || pathDistance(px,pz) < 1.8 || keepClear(px,pz) || local() > .74+grove*.23) continue;
+        if (px >= maxX || pz >= maxZ || pathDistance(px,pz) < 1.8 || keepClear(px,pz) || sunSightline(px,pz) || local() > .74+grove*.23) continue;
         const variety = local(), kind = variety < .115 ? 2 : variety < .29-grove*.10 ? 1 : 0;
         const size = local() < .18 ? 2+local()*5 : 9+local()*11+grove*1.8;
         const tree = make(px,pz,size,local(),.76+local()*.34);

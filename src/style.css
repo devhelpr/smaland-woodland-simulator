@@ -68,11 +68,13 @@ h1 { font-family: Georgia, serif; font-weight: 400; font-size: clamp(51px, 6.65v
 h1 span { color: var(--accent); }
 #intro p { color: #e1e5d6; font-size: 16px; line-height: 1.5; max-width: 335px; margin: 0 0 24px; }
 .intro-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#walk, #lake-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
+#walk, #lake-view, #sunset-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
 #walk { background: #dae6a1; color: #222b19; border: 1px solid #eaf2bb; box-shadow: 0 5px 20px #131c11a6; }
 #walk:hover:not(:disabled) { background: #eef5be; }
 #lake-view { color: #edf0df; border: 1px solid #d2e0b67a; background: #1c291bd6; }
 #lake-view:hover:not(:disabled) { color: #eaf2bb; background: #39442b; }
+#sunset-view { color: #ffe4bd; border: 1px solid #e1b17a85; background: #493019df; }
+#sunset-view:hover:not(:disabled) { background: #644326; }
 .hud { position: absolute; inset: auto 28px 20px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; gap: 12px; }
 .controls-hint { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; }
 .controls-hint > span { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; color: #e2e6d7; }

@@ -54,42 +54,75 @@ export function makeSky(sunDirection: THREE.Vector3) {
         return detail;
       }
 
+      vec2 cloudCoordinates(vec3 ray) {
+        // Stereographic projection preserves the local proportions of shapes on the sky dome.
+        return ray.xz / (1.0 + ray.y) * 9.2;
+      }
+
+      float cloudDensity(vec2 p) {
+        return cloudNoise(p) + (surfaceNoise(p*4.9)-.5)*.061;
+      }
+
       void main() {
         vec3 ray = normalize(skyDirection);
         float height = max(ray.y, 0.0);
-        float sunAlignment = max(dot(ray, sunDirection), 0.0);
-        float daylight = smoothstep(.0, .62, sqrt(height));
-        vec3 skyColor = mix(horizon, zenith, daylight);
+        float sunAlignment = clamp(dot(ray, sunDirection), 0.0, 1.0);
+        float dusk = 1.0 - smoothstep(.055, .42, sunDirection.y);
+        float light = pow(sunStrength, .72);
+        float towardSun = pow(sunAlignment, 4.0);
+        vec3 daySky = mix(horizon, zenith, smoothstep(.0,.62,sqrt(height)));
+        vec3 sunsetHorizon = horizon * mix(vec3(.77,.87,1.04),vec3(1.0),towardSun);
+        vec3 upperAir = zenith*1.30 + vec3(.078,.132,.165);
+        vec3 eveningSky = mix(sunsetHorizon, upperAir, smoothstep(.06,.34,height));
+        eveningSky = mix(eveningSky, zenith, smoothstep(.31,.90,height));
+        vec3 skyColor = mix(daySky, eveningSky, smoothstep(.0,.80,dusk));
         skyColor = mix(skyColor, horizon * .64, smoothstep(0.0, .68, max(-ray.y, 0.0)));
 
-        float sunHaze = pow(sunAlignment, 8.0) * (.49 + .51 * (1.0 - height));
-        skyColor += glow * sunStrength * sunHaze * .47;
-        float disk = smoothstep(.99973, .99992, sunAlignment);
-        float corona = pow(sunAlignment, 460.0);
-        skyColor += glow * sunStrength * (disk * 12.0 + corona * .95);
+        // Low-angle light adds a warm band and falls off toward the cooler upper sky.
+        float horizonGlow = exp(-height*6.8);
+        float sunsetBand = exp(-abs(height-sunDirection.y*.59)*9.6);
+        vec3 sunlight = mix(glow, glow*vec3(1.0,.86,.54), dusk*.58);
+        float sunHaze = pow(sunAlignment, 9.0) * (.24 + .76*horizonGlow);
+        skyColor += sunlight * light * (dusk * sunsetBand * (.09 + .49*towardSun)
+          + sunHaze * (.38 + .42*dusk) + pow(sunAlignment, 360.0)*.80);
 
-        // Intersect the view ray with a horizontal cloud layer, fading it into the horizon haze.
+        float solarDistance = sqrt(max(0.0, 2.0*(1.0-sunAlignment)));
+        float radius = mix(.0067,.0115,dusk);
+        float edge = clamp(fwidth(solarDistance)*.77, .00045, .002);
+        float disk = (1.0 - smoothstep(radius-edge, radius+edge, solarDistance)) * smoothstep(.0,.015,height);
+        float transmission = 1.0;
+
         if (height > .012 && cloudCover > 0.0) {
-          vec2 p = ray.xz * (2.2 / (height + .18)) + cloudOffset;
+          vec2 skyPoint = cloudCoordinates(ray);
+          vec2 p = skyPoint + cloudOffset + vec2(2.8,4.1);
           vec2 warp = vec2(surfaceNoise(p * .55), surfaceNoise(p * .55 + vec2(13.1, 7.2)));
-          p += (warp - .5) * 1.45;
-          float density = cloudNoise(p);
-          float cutoff = mix(.76, .28, pow(cloudCover, .75));
-          float cloud = smoothstep(cutoff - .045, cutoff + .085, density);
-          float horizonFade = smoothstep(.012, .22, height);
-          float shadow = cloudNoise(p + sunDirection.xz * .28);
-          float edgeLight = clamp(.6 + (density - shadow) * 7.0, .0, 1.0);
-          float thickness = smoothstep(cutoff + .01, cutoff + .34, density);
-          vec3 cloudColor = mix(cloudShadow, cloudLight, edgeLight * (1.0 - .63 * thickness));
-          cloudColor += glow * sunStrength * sunHaze * (.13 + .52 * edgeLight) * (1.0 - thickness);
-          cloudColor = mix(horizon, cloudColor, smoothstep(.012, .33, height));
-          skyColor = mix(skyColor, cloudColor, cloud * horizonFade);
+          p += (warp - .5) * .58;
+          float density = cloudDensity(p);
+          float cutoff = mix(.81, .26, cloudCover);
+          float cloud = smoothstep(cutoff - .016, cutoff + .054, density);
+          float horizonFade = smoothstep(.012, mix(.20,.108,dusk), height);
+          vec3 lightRay = normalize(ray + (sunDirection - vec3(0.0,.24*dusk,0.0))*.09);
+          float shadow = cloudDensity(p + cloudCoordinates(lightRay) - skyPoint);
+          float edgeLight = clamp(.55 + (density - shadow) * 6.4, .0, 1.0);
+          float thickness = smoothstep(cutoff-.012, cutoff + .19, density);
+          vec3 ambientCloud = mix(cloudShadow, cloudShadow*.84, dusk);
+          vec3 litCloud = mix(cloudLight, cloudLight*vec3(1.10,.94,.76), dusk*light);
+          float irradiance = edgeLight * (1.0 - mix(.49,.70,dusk)*thickness) * (.42 + .58*light);
+          vec3 cloudColor = mix(ambientCloud, litCloud, irradiance);
+          float rim = (1.0-thickness)*(1.0-thickness) * (.26 + .74*edgeLight);
+          cloudColor += sunlight * light * (sunHaze*.69 + dusk*towardSun*.38) * rim;
+          cloudColor = mix(skyColor, cloudColor, smoothstep(.012,mix(.23,.16,dusk),height));
+          float cloudOpacity = cloud * horizonFade;
+          skyColor = mix(skyColor, cloudColor, cloudOpacity);
+          transmission -= cloudOpacity * (.50 + .50*thickness);
 
-          vec2 upperLayer = p * vec2(.48, 1.72) - cloudOffset * .35 + vec2(17.2, 3.1);
-          float wisps = smoothstep(.59, .78, cloudNoise(upperLayer)) * (1.0 - cloud);
-          skyColor = mix(skyColor, cloudLight, wisps * horizonFade * min(.25, cloudCover));
+          vec2 upperLayer = skyPoint * 1.29 + cloudOffset*.54 + vec2(17.2,3.1);
+          float wisps = smoothstep(.60,.77,cloudNoise(upperLayer)) * (1.0-cloud);
+          skyColor = mix(skyColor, mix(ambientCloud,litCloud,.78), wisps * horizonFade * min(.19, cloudCover));
         }
 
+        vec3 solarColor = mix(vec3(1.0,.96,.85), vec3(1.0,.63,.25), dusk);
+        skyColor += solarColor * disk * light * transmission * 5.0;
         gl_FragColor = vec4(skyColor, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

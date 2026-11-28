@@ -5,6 +5,7 @@ import { makeSky, type SkyPalette } from './sky';
 import { makeLake } from './lake';
 import { makeForestFloor } from './forest-floor';
 import { makeStructures } from './structures';
+import { sunsetOverlook } from './landmarks';
 import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
@@ -45,6 +46,7 @@ const intro = element('intro');
 const notice = element('notice');
 const walkButton = element<HTMLButtonElement>('walk');
 const lakeButton = element<HTMLButtonElement>('lake-view');
+const sunsetButton = element<HTMLButtonElement>('sunset-view');
 const qualitySelect = element<HTMLSelectElement>('quality');
 const panel = element('panel');
 const settingsButton = element('settings');
@@ -75,9 +77,9 @@ const weather: Record<Preset, WeatherPreset> = {
     palette: { horizon: '#cfdbd6', zenith: '#3979bd', glow: '#fff3d6', cloudLight: '#fffcf4', cloudShadow: '#90a0b5' },
   },
   goldenHour: {
-    settings: { sun: 11, light: 88, fog: 24, clouds: 56, wind: 19 },
-    azimuth: 2.89, mist: '#cab394', sunlight: '#ffc279', ambient: 1.37,
-    palette: { horizon: '#e7ba8b', zenith: '#557ca4', glow: '#ffac56', cloudLight: '#ffe2be', cloudShadow: '#8b859c' },
+    settings: { sun: 9, light: 83, fog: 16, clouds: 49, wind: 19 },
+    azimuth: sunsetOverlook.azimuth, mist: '#d59868', sunlight: '#ffc276', ambient: 1.26,
+    palette: { horizon: '#ffb45f', zenith: '#597997', glow: '#ff9d42', cloudLight: '#ffd19b', cloudShadow: '#596477' },
   },
   overcast: {
     settings: { sun: 46, light: 22, fog: 48, clouds: 90, wind: 57 },
@@ -85,9 +87,9 @@ const weather: Record<Preset, WeatherPreset> = {
     palette: { horizon: '#bcc7c5', zenith: '#8295a4', glow: '#e0e8ed', cloudLight: '#e1e5e7', cloudShadow: '#8997a6' },
   },
   autumn: {
-    settings: { sun: 15, light: 91, fog: 12, clouds: 26, wind: 8 },
-    azimuth: -.88, mist: '#bcae9a', sunlight: '#ffc58b', ambient: 1.50,
-    palette: { horizon: '#d7cab0', zenith: '#5993c3', glow: '#ffac62', cloudLight: '#ffe5bf', cloudShadow: '#9a98a4' },
+    settings: { sun: 10, light: 87, fog: 14, clouds: 43, wind: 8 },
+    azimuth: sunsetOverlook.azimuth, mist: '#d8a378', sunlight: '#ffc68a', ambient: 1.36,
+    palette: { horizon: '#ffc481', zenith: '#7692aa', glow: '#ffa75b', cloudLight: '#ffd1aa', cloudShadow: '#637184' },
   },
 };
 const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68 };
@@ -97,7 +99,7 @@ let preset: Preset = 'morning';
 let selectedPreset: Preset | null = preset;
 
 const fields: { key: Setting; label: string; min: number; max: number; suffix: string }[] = [
-  { key: 'sun', label: 'Zonhoogte', min: 5, max: 75, suffix: '°' },
+  { key: 'sun', label: 'Zonhoogte', min: 1, max: 75, suffix: '°' },
   { key: 'light', label: 'Zonlicht', min: 0, max: 100, suffix: '%' },
   { key: 'fog', label: 'Mist', min: 0, max: 100, suffix: '%' },
   { key: 'clouds', label: 'Wolken', min: 0, max: 100, suffix: '%' },
@@ -139,6 +141,7 @@ function sync() {
     output.value = `${config[key]}${suffix}`;
   }
   for (const button of presetButtons) button.setAttribute('aria-pressed', String(button.dataset.preset === selectedPreset));
+  sunsetButton.hidden = (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
 }
 sync();
 
@@ -213,6 +216,8 @@ async function init() {
   const sunDirection = new THREE.Vector3();
   const skydome = makeSky(sunDirection);
   const ambientLight = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
+  const warmSky = new THREE.Color('#e5c5ac');
+  const lowSun = new THREE.Color('#ffa46c');
   const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -329,10 +334,12 @@ async function init() {
     fog.color.set(mood.mist);
     fog.density = .005 + config.fog * .00044;
     const light = config.light / 100;
-    sun.color.set(mood.sunlight);
+    const dusk = 1 - THREE.MathUtils.smoothstep(config.sun, 4, 25);
+    sun.color.set(mood.sunlight).lerp(lowSun,dusk*.46);
     sun.intensity = .08 + 3.7 * light ** 1.29;
     water.setLight(light);
     ambientLight.intensity = mood.ambient;
+    ambientLight.color.set('#e4ebd9').lerp(warmSky,dusk*.62);
     skydome.setAtmosphere(mood.palette, config.clouds / 100, light);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
   };
@@ -408,6 +415,12 @@ async function init() {
   lakeButton.addEventListener('click', () => {
     if (!worldReady || walking || locking) return;
     moveTo(lake.viewpoint);
+    start();
+  });
+  sunsetButton.addEventListener('click', () => {
+    if (!worldReady || walking || locking) return;
+    const { x, z, azimuth } = sunsetOverlook;
+    moveTo({ x, z, yaw: Math.atan2(-Math.sin(azimuth),-Math.cos(azimuth)), pitch: -.028 });
     start();
   });
   element('stop-touch').addEventListener('click', pause);
@@ -546,6 +559,7 @@ async function init() {
       worldReady = true;
       walkButton.disabled = false;
       lakeButton.disabled = false;
+      sunsetButton.disabled = false;
       notice.hidden = true;
     }
   });
@@ -555,11 +569,13 @@ async function init() {
     pause();
     walkButton.disabled = true;
     lakeButton.disabled = true;
+    sunsetButton.disabled = true;
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     walkButton.disabled = false;
     lakeButton.disabled = false;
+    sunsetButton.disabled = false;
     updateShadow();
     notice.hidden = true;
   });
