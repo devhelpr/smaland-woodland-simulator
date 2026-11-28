@@ -1,0 +1,496 @@
+import * as THREE from 'three';
+import { configureTexture, heightAt, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
+import { birchTexture, makeVegetation } from './vegetation';
+import './style.css';
+
+function element<T extends HTMLElement>(id: string) {
+  return document.getElementById(id) as T;
+}
+
+const icons: Record<string, string> = {
+  trees: '<path d="m8 3-5 8h3l-4 6h12l-4-6h3L8 3Zm0 14v4m8-3h6l-3.5-5h2L17 7l-2 3.5m3 7.5v3"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9.2a2.9 2.9 0 1 1 4.9 2.1c-1.4 1-2 1.2-2 2.6m0 3.2h.01"/>',
+  maximize: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+  minimize: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
+  sliders: '<path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
+  sunrise: '<path d="M3 18h18M5 22h14M7 18a5 5 0 0 1 10 0M12 3v5m-8 4 2 2m12 0 2-2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 1 1 .9-8.9 5.5 5.5 0 0 1 10.6 1.6A3.7 3.7 0 0 1 18 18Z"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  leaf: '<path d="M20 4c1 8-2.5 14-8 14a6 6 0 0 1-6-6c0-5 6.5-7.5 14-8ZM4 20l9-9"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  reset: '<path d="M5 10a7 7 0 1 1 2.1 7.4M5 5v5h5"/>',
+  pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
+  footprints: '<path d="M4 7c0-2.5 1.1-4 2.6-4 1.6 0 2.7 1.7 2.7 3.7v2.5H4.4L4 7Zm.7 5h4.1l-.3 1.8c-.2 1-1 1.7-2 1.7s-1.7-.8-1.7-1.8L4.7 12ZM15 11c0-2.5 1.1-4 2.6-4 1.6 0 2.7 1.7 2.7 3.7v2.5h-5L15 11Zm.7 5h4.1l-.3 1.8c-.2 1-1 1.7-2 1.7s-1.7-.8-1.7-1.8l-.1-1.7Z"/>',
+  mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 6v4"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 7.5-2 6-5 3 2-6 5-3Z" fill="currentColor"/>',
+  pause: '<path d="M9 5v14m6-14v14"/>',
+};
+
+function drawIcon(node: HTMLElement, name: string) {
+  node.querySelector('svg')?.remove();
+  node.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`);
+}
+document.querySelectorAll<HTMLElement>('[data-icon]').forEach(node => drawIcon(node, node.dataset.icon!));
+
+const app = element('app');
+const canvas = element<HTMLCanvasElement>('forest');
+const intro = element('intro');
+const notice = element('notice');
+const walkButton = element<HTMLButtonElement>('walk');
+const qualitySelect = element<HTMLSelectElement>('quality');
+const panel = element('panel');
+const settingsButton = element('settings');
+const help = element<HTMLDialogElement>('help-dialog');
+const reticle = element('reticle');
+const touchControls = element('touch-controls');
+const coarse = matchMedia('(pointer: coarse)');
+
+type Quality = 'low' | 'balanced' | 'high';
+const weather = {
+  morning: { sun: 29, light: 69, fog: 35, wind: 26, sky: '#abb8a7', tint: '#ffdba6' },
+  day: { sun: 62, light: 87, fog: 15, wind: 34, sky: '#c6d1bd', tint: '#fff2c9' },
+  overcast: { sun: 46, light: 22, fog: 48, wind: 57, sky: '#a2ada7', tint: '#d8e4ee' },
+} as const;
+type Preset = keyof typeof weather;
+const defaults = { sun: 29, light: 69, fog: 35, wind: 26, trees: 66, moss: 75, plants: 68 };
+type Setting = keyof typeof defaults;
+const config = { ...defaults };
+let preset: Preset = 'morning';
+let selectedPreset: Preset | null = preset;
+
+const fields: { key: Setting; label: string; min: number; max: number; suffix: string }[] = [
+  { key: 'sun', label: 'Zonhoogte', min: 5, max: 75, suffix: '°' },
+  { key: 'light', label: 'Zonlicht', min: 0, max: 100, suffix: '%' },
+  { key: 'fog', label: 'Mist', min: 0, max: 100, suffix: '%' },
+  { key: 'wind', label: 'Wind', min: 0, max: 100, suffix: '%' },
+  { key: 'trees', label: 'Boomdichtheid', min: 12, max: 100, suffix: '%' },
+  { key: 'moss', label: 'Mosbedekking', min: 0, max: 100, suffix: '%' },
+  { key: 'plants', label: 'Onderbegroeiing', min: 0, max: 100, suffix: '%' },
+];
+
+const inputs = new Map<Setting, { input: HTMLInputElement; output: HTMLOutputElement }>();
+const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset]')];
+let apply = (_changed?: Setting) => {};
+let applyQuality = () => {};
+let worldReady = false;
+
+for (const { key, label, min, max } of fields) {
+  const row = document.createElement('div');
+  row.className = 'setting';
+  row.innerHTML = `<label for="setting-${key}">${label}</label><output for="setting-${key}"></output>
+    <input type="range" id="setting-${key}" min="${min}" max="${max}" step="1">`;
+  const input = row.querySelector('input')!;
+  const output = row.querySelector('output')!;
+  inputs.set(key, { input, output });
+  element(['sun', 'light', 'fog', 'wind'].includes(key) ? 'weather-settings' : 'land-settings').append(row);
+  input.addEventListener('input', () => {
+    config[key] = input.valueAsNumber;
+    if (['sun', 'light', 'fog', 'wind'].includes(key)) selectedPreset = null;
+    sync();
+    apply(key);
+  });
+}
+
+function sync() {
+  for (const { key, min, max, suffix } of fields) {
+    const { input, output } = inputs.get(key)!;
+    input.value = String(config[key]);
+    input.style.setProperty('--fill', `${(config[key] - min) * 100 / (max - min)}%`);
+    output.value = `${config[key]}${suffix}`;
+  }
+  for (const button of presetButtons) button.setAttribute('aria-pressed', String(button.dataset.preset === selectedPreset));
+}
+sync();
+
+for (const button of presetButtons) {
+  button.addEventListener('click', () => {
+    preset = button.dataset.preset as Preset;
+    selectedPreset = preset;
+    const { sun, light, fog, wind } = weather[preset];
+    Object.assign(config, { sun, light, fog, wind });
+    sync();
+    apply();
+  });
+}
+qualitySelect.addEventListener('change', () => applyQuality());
+element('reset').addEventListener('click', () => {
+  preset = selectedPreset = 'morning';
+  Object.assign(config, defaults);
+  qualitySelect.value = 'balanced';
+  sync();
+  applyQuality();
+  apply();
+});
+
+function showSettings(open: boolean) {
+  panel.hidden = !open;
+  settingsButton.classList.toggle('active', open);
+  settingsButton.setAttribute('aria-expanded', String(open));
+}
+showSettings(innerWidth > 760 && !coarse.matches);
+settingsButton.addEventListener('click', () => showSettings(panel.hidden));
+element('close-settings').addEventListener('click', () => {
+  showSettings(false);
+  settingsButton.focus();
+});
+
+let noticeTimer = 0;
+function message(value: string, disappear = true) {
+  clearTimeout(noticeTimer);
+  notice.textContent = value;
+  notice.hidden = false;
+  if (disappear) noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 4600);
+}
+
+const fullscreen = element('fullscreen');
+if (!document.fullscreenEnabled) fullscreen.hidden = true;
+fullscreen.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await app.requestFullscreen();
+  } catch {
+    message('Volledig scherm is hier niet beschikbaar.');
+  }
+});
+document.addEventListener('fullscreenchange', () => {
+  const active = Boolean(document.fullscreenElement);
+  fullscreen.title = active ? 'Volledig scherm verlaten' : 'Volledig scherm';
+  fullscreen.setAttribute('aria-label', fullscreen.title);
+  drawIcon(fullscreen, active ? 'minimize' : 'maximize');
+});
+
+async function init() {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.22;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+
+  const scene = new THREE.Scene();
+  const fog = new THREE.FogExp2('#aab5a5', .022);
+  scene.fog = fog;
+  scene.background = new THREE.Color('#aab5a5');
+  const sky = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
+  const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = .1;
+  sun.shadow.camera.far = 135;
+  sun.shadow.camera.left = sun.shadow.camera.bottom = -29;
+  sun.shadow.camera.right = sun.shadow.camera.top = 29;
+  sun.shadow.normalBias = .05;
+  sun.shadow.bias = -.00017;
+  scene.add(sky, sun, sun.target);
+
+  const loader = new THREE.TextureLoader();
+  const asset = async (name: string, color: boolean, fallback: () => THREE.Texture) => {
+    try {
+      return configureTexture(await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`), color);
+    } catch (error) {
+      console.warn(`Materiaal ${name} kon niet worden geladen.`, error);
+      return fallback();
+    }
+  };
+  const solidMap = (rgb: [number, number, number]) => {
+    const data = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1);
+    data.needsUpdate = true;
+    return configureTexture(data, false);
+  };
+  const neutralNormal = () => solidMap([128, 128, 255]);
+  const neutralRoughness = () => solidMap([230, 230, 230]);
+  const loadSurface = async (name: string, fallback: () => THREE.Texture): Promise<SurfaceMaps> => {
+    const [color, normal, roughness] = await Promise.all([
+      asset(name, true, fallback),
+      asset(`${name}-normal`, false, neutralNormal),
+      asset(`${name}-rough`, false, neutralRoughness),
+    ]);
+    return { color, normal, roughness };
+  };
+  const [floor, moss, rock, birch, bark, barkNormal] = await Promise.all([
+    loadSurface('floor', () => surfaceTexture('floor')),
+    loadSurface('moss', () => surfaceTexture('moss')),
+    loadSurface('rock', () => surfaceTexture('rock')),
+    loadSurface('birch', birchTexture),
+    asset('bark', true, () => surfaceTexture('floor')),
+    asset('bark-normal', false, neutralNormal),
+  ]);
+  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 } };
+  scene.add(makeTerrain(terrainMaterial(uniforms, floor, moss, rock.color)));
+  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss });
+  scene.add(forest.group);
+
+  const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
+  camera.rotation.order = 'YXZ';
+  const player = { x: 0, z: 0 };
+  let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
+  let walking = false, locking = false, hasWalked = false, dragMode = false;
+  let drag: { id: number; x: number; y: number } | null = null;
+  let detailDistance = 39;
+  let detailDirty = true;
+  let previousDetailX = Infinity, previousDetailZ = Infinity;
+  let previousShadowX = Infinity, previousShadowZ = Infinity;
+  let previousBearing = -1;
+  const keys = new Set<string>();
+  const isActive = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
+
+  function spawn() {
+    player.z = SPAWN_Z;
+    player.x = pathX(player.z);
+    yaw = -.085;
+    pitch = -.085;
+    stride = 0;
+    camera.position.set(player.x, heightAt(player.x, player.z) + 1.69, player.z);
+    camera.rotation.set(pitch, yaw, 0);
+  }
+  spawn();
+
+  function resize() {
+    const w = app.clientWidth, h = app.clientHeight;
+    camera.aspect = w / Math.max(1, h);
+    camera.fov = w < 650 ? 73 : 64;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+
+  function updateShadow() {
+    previousShadowX = player.x;
+    previousShadowZ = player.z;
+    const elevation = THREE.MathUtils.degToRad(config.sun), azimuth = 2.61;
+    const distance = 57;
+    sun.target.position.set(player.x, 0, player.z - 7);
+    sun.position.copy(sun.target.position).add(new THREE.Vector3(
+      Math.sin(azimuth) * Math.cos(elevation) * distance,
+      Math.sin(elevation) * distance,
+      Math.cos(azimuth) * Math.cos(elevation) * distance,
+    ));
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  apply = (changed) => {
+    if (!changed || changed === 'trees') forest.treeDensity(config.trees / 100);
+    if (!changed || ['moss', 'plants'].includes(changed)) detailDirty = true;
+    uniforms.moss.value = config.moss / 100;
+    uniforms.wind.value = config.wind / 100;
+    const mood = weather[preset];
+    fog.color.set(mood.sky);
+    (scene.background as THREE.Color).copy(fog.color);
+    fog.density = .005 + config.fog * .00044;
+    sun.color.set(mood.tint);
+    sun.intensity = .08 + 3.7 * (config.light / 100) ** 1.29;
+    sky.intensity = preset === 'overcast' ? 1.91 : 1.49;
+    if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
+  };
+  applyQuality = () => {
+    const quality = qualitySelect.value as Quality;
+    const ratio = { low: .82, balanced: 1.16, high: 1.65 }[quality];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    renderer.shadowMap.enabled = quality !== 'low';
+    const shadowSize = quality === 'high' ? 3072 : 2048;
+    if (shadowSize !== sun.shadow.mapSize.x) {
+      sun.shadow.mapSize.set(shadowSize, shadowSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    detailDistance = { low: 25, balanced: 37, high: 54 }[quality];
+    detailDirty = true;
+    updateShadow();
+    resize();
+  };
+
+  function walkingState(active: boolean) {
+    walking = active;
+    app.classList.toggle('walking', active);
+    reticle.hidden = !active || coarse.matches;
+    touchControls.hidden = !active || !coarse.matches;
+    intro.hidden = active;
+    if (active) {
+      hasWalked = true;
+      walkButton.blur();
+      showSettings(false);
+    } else {
+      keys.clear();
+      drag = null;
+      walkButton.lastChild!.textContent = hasWalked ? 'Hervat wandeling' : 'Begin de wandeling';
+    }
+  }
+
+  function pause() {
+    locking = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    walkButton.disabled = false;
+    walkingState(false);
+  }
+
+  function dragFallback() {
+    if (!locking) return;
+    locking = false;
+    dragMode = true;
+    walkButton.disabled = false;
+    walkingState(true);
+    message('Sleep met de muis om rond te kijken.');
+  }
+
+  function start() {
+    if (!worldReady || walking || locking) return;
+    if (coarse.matches || dragMode || !canvas.requestPointerLock) {
+      if (!coarse.matches) dragMode = true;
+      walkingState(true);
+      return;
+    }
+    locking = true;
+    walkButton.disabled = true;
+    try {
+      const promise = canvas.requestPointerLock();
+      promise?.catch(dragFallback);
+      window.setTimeout(dragFallback, 1400);
+    } catch {
+      dragFallback();
+    }
+  }
+  walkButton.addEventListener('click', start);
+  element('stop-touch').addEventListener('click', pause);
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) {
+      dragMode = false;
+      locking = false;
+      lookAfter = performance.now() + 110;
+      walkButton.disabled = false;
+      walkingState(true);
+    } else if (walking && !dragMode && !coarse.matches) pause();
+  });
+  document.addEventListener('pointerlockerror', dragFallback);
+  element('help').addEventListener('click', () => {
+    if (walking) pause();
+    help.showModal();
+  });
+  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('resize', resize);
+  coarse.addEventListener('change', () => {
+    if (walking) pause();
+    app.classList.toggle('touch', coarse.matches);
+  });
+  app.classList.toggle('touch', coarse.matches);
+  const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+  window.addEventListener('keydown', event => {
+    if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
+    if (!walking || help.open || /^(BUTTON|INPUT|SELECT)$/.test((event.target as HTMLElement)?.tagName)) return;
+    if (event.code === 'KeyR') { spawn(); return; }
+    if (movement.has(event.code)) {
+      keys.add(event.code);
+      event.preventDefault();
+    }
+  });
+  window.addEventListener('keyup', e => keys.delete(e.code));
+  function look(dx: number, dy: number, sensitivity: number) {
+    yaw -= dx * sensitivity;
+    pitch = THREE.MathUtils.clamp(pitch - dy * sensitivity, -1.43, 1.43);
+  }
+  document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement === canvas && walking && performance.now() > lookAfter) {
+      look(e.movementX, e.movementY, .0022);
+    }
+  });
+  canvas.addEventListener('pointerdown', e => {
+    if (!walking || document.pointerLockElement === canvas || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    look(e.clientX - drag.x, e.clientY - drag.y, .0039);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    canvas.addEventListener(event, e => { if (drag?.id === e.pointerId) drag = null; });
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
+    const code = button.dataset.move!;
+    button.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      keys.add(code);
+    });
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      button.addEventListener(event, () => keys.delete(code));
+    }
+  }
+
+  function updateCamera(delta: number) {
+    const forward = isActive('KeyW', 'ArrowUp') - isActive('KeyS', 'ArrowDown');
+    const side = isActive('KeyD', 'ArrowRight') - isActive('KeyA', 'ArrowLeft');
+    const active = walking && Boolean(forward || side);
+    let moved = false;
+    if (active) {
+      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5.6 : 2.65) / Math.hypot(forward, side);
+      const dx = (side * Math.cos(yaw) - forward * Math.sin(yaw)) * speed * delta;
+      const dz = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) * speed * delta;
+      const edge = WORLD_SIZE / 2 - 2;
+      const x = THREE.MathUtils.clamp(player.x + dx, -edge, edge);
+      const z = THREE.MathUtils.clamp(player.z + dz, -edge, edge);
+      const density = config.trees / 100;
+      const moveAllowed = (px: number, pz: number) => {
+        // Let the walker leave a tree if density changes while standing inside its footprint.
+        return !forest.collides(px, pz, density) || forest.collides(player.x, player.z, density);
+      };
+      if (dx && moveAllowed(x, player.z)) { moved ||= x !== player.x; player.x = x; }
+      if (dz && moveAllowed(player.x, z)) { moved ||= z !== player.z; player.z = z; }
+      if (moved) stride += speed * delta * 4.15;
+    }
+    const bob = moved && !matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.sin(stride) * .032 : 0;
+    const eye = heightAt(player.x, player.z) + 1.69 + bob;
+    camera.position.set(player.x, THREE.MathUtils.damp(camera.position.y, eye, 13, delta), player.z);
+    camera.rotation.set(pitch, yaw, 0);
+    const bearing = (Math.round(-THREE.MathUtils.radToDeg(yaw)) % 360 + 360) % 360;
+    if (bearing !== previousBearing) {
+      previousBearing = bearing;
+      element('bearing').textContent = `${['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'][Math.round(bearing / 45) % 8]} · ${bearing}°`;
+      element('heading').style.transform = `rotate(${-bearing}deg)`;
+    }
+  }
+
+  applyQuality();
+  apply();
+  let lastTime = performance.now();
+  let frames = 0;
+  renderer.setAnimationLoop(now => {
+    if (document.hidden) { lastTime = now; return; }
+    const delta = Math.min((now - lastTime) / 1000, .05);
+    lastTime = now;
+    uniforms.time.value += delta;
+    updateCamera(delta);
+    if (detailDirty || Math.hypot(previousDetailX - player.x, previousDetailZ - player.z) > 2.6) {
+      forest.detail(player.x, player.z, config.plants / 100, config.moss / 100, detailDistance);
+      previousDetailX = player.x;
+      previousDetailZ = player.z;
+      detailDirty = false;
+    }
+    if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow();
+    renderer.render(scene, camera);
+    if (frames++ === 0) {
+      worldReady = true;
+      walkButton.disabled = false;
+      notice.hidden = true;
+    }
+  });
+
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    pause();
+    walkButton.disabled = true;
+    message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    walkButton.disabled = false;
+    updateShadow();
+    notice.hidden = true;
+  });
+}
+
+init().catch(error => {
+  console.error(error);
+  message('Het bos kon niet starten. Open de simulator in een browser met WebGL 2.', false);
+});

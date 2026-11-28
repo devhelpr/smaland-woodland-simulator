@@ -1,0 +1,520 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { heightAt, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
+
+type TreeKind = 'spruce' | 'pine' | 'birch';
+type AssetKind = TreeKind | 'fern' | 'bilberry' | 'grass' | 'moss';
+type Specimen = { x: number; z: number; y: number; size: number; width: number; rotation: number; tone: number; rank: number };
+type Obstacle = { x: number; z: number; radius: number; rank: number };
+const cell = 18;
+const TAU = Math.PI * 2;
+const color = new THREE.Color();
+const dummy = new THREE.Object3D();
+
+function foliageTexture(kind: AssetKind) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const rng = randomFrom(471);
+  ctx.lineCap = 'round';
+
+  const stroke = (x: number, y: number, toX: number, toY: number, width: number, tint: string) => {
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(toX, toY);
+    ctx.stroke();
+  };
+  const leaf = (x: number, y: number, radius: number, width: number, angle: number, tint: string) => {
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, width, angle, 0, TAU);
+    ctx.fill();
+  };
+  const green = (min: number) => {
+    const light = min + rng() * 27;
+    return `hsl(${67 + rng() * 32} ${25 + rng() * 25}% ${light}%)`;
+  };
+
+  if (kind === 'moss') {
+    for (let j = 0; j < 180; j++) {
+      const x = 25 + rng() * 462, mound = Math.sin((x - 25) * Math.PI / 462);
+      const y = 251 - mound * rng() * 171;
+      const spread = 2.8 + rng() * 6.5;
+      for (let k = 0; k < 5; k++) {
+        leaf(x + (rng() - .5) * 17, y + (rng() - .5) * 21, spread, 1.25 + rng() * 2.4, rng() * TAU, green(29));
+      }
+    }
+  } else if (kind === 'grass') {
+    for (let j = 0; j < 35; j++) {
+      const x = 25 + rng() * 460;
+      const rise = 23 + rng() * 215;
+      const dx = (rng() - .5) * 100;
+      const w = 1 + rng() * 8;
+      ctx.fillStyle = green(25);
+      ctx.beginPath();
+      ctx.moveTo(x - w / 2, 255);
+      ctx.quadraticCurveTo(x, 255 - rise * .6, x + dx, 255 - rise);
+      ctx.quadraticCurveTo(x + w, 255 - rise * .4, x + w / 2, 255);
+      ctx.fill();
+    }
+  } else {
+    const fern = kind === 'fern';
+    const broadleaf = kind === 'birch' || kind === 'bilberry';
+    const count = fern ? 24 : broadleaf ? 21 : 29;
+    stroke(2, 130, 503, 115, fern ? 4 : 5, fern ? '#7e9040' : '#5a4c30');
+    for (let j = 0; j < count; j++) {
+      for (let side = -1; side <= 1; side += 2) {
+        const t = (j + .7 * rng()) / count;
+        const x = 24 + t * 461;
+        const y = 128 - t * 13;
+        const span = (15 + 82 * Math.pow(Math.sin(Math.PI * t), .64)) * (1.02 - .26 * t) * (.72 + rng() * .34);
+        const dx = (fern ? 13 : 23) + rng() * (fern ? 11 : 47);
+        stroke(x, y, x + dx, y + side * span, fern ? 2.2 : 2.7, fern ? '#65783a' : '#605435');
+        for (let k = 0; k < (fern ? 12 : broadleaf ? 7 : 23); k++) {
+          const f = .13 + rng() * .88;
+          const px = x + f * dx;
+          const py = y + f * side * span;
+          if (fern) {
+            const radius = (11 - 6 * f) * (.6 + .5 * rng());
+            leaf(px + radius * .55, py, radius, 2.4 + rng() * 1.8, side * -.19, green(33));
+            leaf(px - radius * .55, py, radius, 2.1 + rng() * 1.5, side * .36, green(30));
+          } else if (broadleaf) {
+            const radius = 6 + rng() * 13;
+            const cx = px + (rng() - .44) * 32, cy = py + (rng() - .5) * 24;
+            stroke(px, py, cx, cy, 1.4, '#646035');
+            leaf(cx, cy, radius, radius * (.48 + rng() * .25), rng() * TAU, green(kind === 'birch' ? 38 : 29));
+            if (kind === 'bilberry' && rng() < .17) {
+              leaf(cx + 6, cy + 5, 4.4, 4.2, 0, '#343e57');
+              leaf(cx + 4.7, cy + 3.5, 1.9, 1.3, 0, '#8090ad');
+            }
+          } else {
+            const needle = (4 + rng() * 11) * (kind === 'pine' ? 1.7 : 1.12);
+            stroke(px, py, px + needle * (.28 + rng()), py + (rng() - .5) * needle * 2.1, 1.5 + rng() * 2.3, green(kind === 'pine' ? 28 : 22));
+          }
+        }
+      }
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number) {
+  const material = new THREE.MeshStandardMaterial({
+    map: foliageTexture(kind), side: THREE.DoubleSide, alphaTest: .43, alphaToCoverage: true, roughness: .87,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.forestTime = uniforms.time;
+    shader.uniforms.forestWind = uniforms.wind;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float forestTime, forestWind;
+      `)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 root = instanceMatrix[3].xyz;
+        float gust = sin(forestTime*1.45 + root.x*.24 + root.z*.18) + .42*sin(forestTime*2.63 - root.z*.37);
+        float bend = min(position.y * position.y, 1.0) * forestWind * ${movement.toFixed(4)};
+        transformed.x += bend*gust;
+        transformed.z += bend*.52*sin(forestTime*1.71 + root.x*.44);
+      `);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'outgoingLight += diffuseColor.rgb * .18;\n#include <opaque_fragment>',
+    );
+  };
+  material.customProgramCacheKey = () => `forest-foliage-${movement}`;
+  return material;
+}
+
+function tube(from: THREE.Vector3, to: THREE.Vector3, bottom: number, top: number, sides: number) {
+  const direction = to.clone().sub(from);
+  const geometry = new THREE.CylinderGeometry(top, bottom, direction.length(), sides, 1, true);
+  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize()));
+  geometry.translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+  return geometry;
+}
+
+function card(start: THREE.Vector3, end: THREE.Vector3, transverse: THREE.Vector3) {
+  const mid = start.clone().lerp(end, .54);
+  const coords = [start.clone().addScaledVector(transverse, -.08), mid.clone().sub(transverse), end.clone().addScaledVector(transverse, -.06),
+    start.clone().addScaledVector(transverse, .08), mid.clone().add(transverse), end.clone().addScaledVector(transverse, .06)];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(coords.flatMap(p => [p.x, p.y, p.z]), 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, .1, .54, 0, 1, .1, 0, .9, .54, 1, 1, .9], 2));
+  geometry.setIndex([0, 1, 3, 3, 1, 4, 1, 2, 4, 4, 2, 5]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function join(parts: THREE.BufferGeometry[]) {
+  const merged = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
+function treeGeometry(kind: TreeKind, variant: number, distant: boolean) {
+  const rng = randomFrom(4401 + variant * 37);
+  const spruce = kind === 'spruce', birch = kind === 'birch';
+  const radius = birch ? .012 : spruce ? .016 : .018;
+  const lean = (rng() - .5) * .076;
+  const bend = (t: number) => new THREE.Vector3(t * t * lean, t, t * t * lean * .4);
+  const wood: THREE.BufferGeometry[] = [];
+  const leaves: THREE.BufferGeometry[] = [];
+  const segments = distant ? 3 : 8;
+  for (let i = 0; i < segments; i++) {
+    const t = i / segments, next = (i + 1) / segments;
+    wood.push(tube(bend(t), bend(next), radius * (1 - .94 * t), radius * (1 - .94 * next), distant ? 5 : 7));
+  }
+  for (let i = 0; i < (distant ? 0 : 5); i++) {
+    const angle = rng() * TAU, length = radius * (2.6 + rng() * 4.2);
+    wood.push(tube(bend(.012), new THREE.Vector3(Math.cos(angle) * length, -.013, Math.sin(angle) * length), radius * .53, radius * .07, 4));
+  }
+  const tiers = distant ? (spruce ? 7 : 4) : (spruce ? 11 : 6);
+  for (let i = 0; i < tiers; i++) {
+    const fraction = i / tiers;
+    const base = spruce ? .22 + fraction * .75 : birch ? .47 + fraction * .48 : .61 + fraction * .35;
+    const trunkDead = spruce && i < 2;
+    const branches = distant ? 3 : spruce ? 5 : 4;
+    for (let j = 0; j < branches; j++) {
+      const tier = base + (rng() - .5) * .071;
+      const a = j * TAU / branches + i * 1.98 + rng() * .7;
+      const reach = spruce ? (.144 * Math.pow(1 - fraction, .85) + .009) * (.68 + rng() * .66)
+        : (.043 + .114 * Math.pow(Math.sin(Math.PI * (fraction * .79 + .15)), .8)) * (.65 + rng() * .63);
+      if (trunkDead && rng() < .44) continue;
+      const root = bend(tier);
+      const radial = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const sideways = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+      const tip = root.clone().addScaledVector(radial, reach);
+      tip.y += spruce ? -.018 + rng() * .028 : .037 + rng() * .057;
+      const size = radius * (1.0 - tier);
+      if (!distant) wood.push(tube(root, tip, size * .49, size * .07, 4));
+      if (trunkDead && rng() < .48) continue;
+      const spread = reach * (spruce ? .24 : .42) * (distant ? 1.32 : 1.0);
+      leaves.push(card(root.clone().lerp(tip, .16), tip.clone().addScaledVector(radial, reach * .28), sideways.clone().multiplyScalar(spread).add(new THREE.Vector3(0, spread * .53, 0))));
+      leaves.push(card(root.clone().lerp(tip, .36), tip.clone().addScaledVector(radial, reach * .20), sideways.clone().multiplyScalar(-spread * .64).add(new THREE.Vector3(0, spread * .75, 0))));
+      if (!distant && (!spruce || i < 7)) {
+        const fork = root.clone().lerp(tip, .55);
+        const fan = tip.clone().addScaledVector(sideways, spread * (j % 2 ? 1 : -1));
+        fan.y += spread * (birch ? 1.4 : .65);
+        leaves.push(card(fork, fan, new THREE.Vector3(0, spread * .76, spread * .38)));
+      }
+    }
+  }
+  if (spruce) leaves.push(card(bend(.87), bend(1.016), new THREE.Vector3(.020, 0, .014)));
+  return { wood: join(wood), leaves: join(leaves) };
+}
+
+export function birchTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const rng = randomFrom(219);
+  ctx.fillStyle = '#c1bcb0';
+  ctx.fillRect(0, 0, 256, 512);
+  for (let i = 0; i < 430; i++) {
+    const x = rng() * 256, y = rng() * 512;
+    ctx.fillStyle = i < 190 ? '#82776545' : i < 400 ? '#3c3732aa' : '#262420';
+    ctx.fillRect(x, y, rng() * (i > 400 ? 72 : 26), .7 + rng() * (i > 400 ? 10 : 2.8));
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function boulderGeometry() {
+  const g = new THREE.IcosahedronGeometry(1, 3);
+  const p = g.attributes.position;
+  const keys: string[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    keys.push([x, y, z].map(value => Math.round(value * 1000)).join(','));
+    const warp = .91 + noise(x * 2.1 + z * .85, y * 1.8 + z * 1.32) * .19 + noise(x * 5.3 + y * 1.6, z * 4.1) * .05;
+    p.setXYZ(i, x * warp, Math.sign(y) * Math.pow(Math.abs(y), .79) * warp, z * warp);
+  }
+  g.computeVertexNormals();
+  const normals = g.attributes.normal;
+  const sums = new Map<string, THREE.Vector3>();
+  const face = new THREE.Vector3();
+  for (const [i, key] of keys.entries()) {
+    const normal = sums.get(key) ?? new THREE.Vector3();
+    sums.set(key, normal.add(face.fromBufferAttribute(normals, i)));
+  }
+  for (const normal of sums.values()) normal.normalize();
+  for (const [i, key] of keys.entries()) {
+    face.fromBufferAttribute(normals, i).lerp(sums.get(key)!, .72).normalize();
+    normals.setXYZ(i, face.x, face.y, face.z);
+  }
+  return g;
+}
+
+function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, uniforms: MaterialSettings) {
+  const material = new THREE.MeshStandardMaterial({
+    map: rock.color, normalMap: rock.normal, roughnessMap: rock.roughness,
+    normalScale: new THREE.Vector2(.85, .85), roughness: .98,
+  });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      rockMoss: uniforms.moss, rockMossColor: { value: moss.color },
+      rockMossNormal: { value: moss.normal }, rockMossRough: { value: moss.roughness },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStoneWorld, vStoneLocal, vStoneNormal;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vStoneWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        vStoneLocal = position;
+        mat3 axes = mat3(instanceMatrix);
+        vec3 scaleSquared = vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
+        vStoneNormal = normalize(mat3(modelMatrix) * axes * (normal / scaleSquared));
+      `);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
+        uniform float rockMoss;
+        uniform sampler2D rockMossColor, rockMossNormal, rockMossRough;
+        ${surfaceNoiseGLSL}
+      `)
+      .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
+        vec3 rockLayer(sampler2D image, vec3 p, vec3 weights) {
+          return texture2D(image,p.zy).rgb*weights.x + texture2D(image,p.xz).rgb*weights.y
+            + texture2D(image,p.xy).rgb*weights.z;
+        }
+        vec3 rockNormal(sampler2D image, vec2 uv, vec3 position, vec3 normal) {
+          vec3 relief = texture2D(image, uv).xyz * 2.0 - 1.0;
+          relief.xy *= .75;
+          return getTangentFrame(position, normal, uv) * relief;
+        }
+      `)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 mossPoint = vStoneWorld * vec3(1.07,1.07,-1.07);
+        vec3 stoneNormal = normalize(vStoneNormal);
+        vec3 weights = pow(abs(stoneNormal),vec3(5.0));
+        weights /= dot(weights,vec3(1.0));
+        float mossBreakup = surfaceNoise(mossPoint.xz * 2.9)*.64 + surfaceNoise(vStoneWorld.xy * 7.2)*.36;
+        float mossCoverage = smoothstep(.32,.78,vStoneLocal.y*.62 + mossBreakup*.67 + (rockMoss-.72)*.91)
+          * smoothstep(.0,.28,rockMoss);
+        vec3 mossRgb = rockLayer(rockMossColor, mossPoint, weights) * vec3(1.24,1.14,.82);
+        diffuseColor.rgb = mix(diffuseColor.rgb * .86, mossRgb, mossCoverage);
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, rockLayer(rockMossRough, mossPoint, weights).g, mossCoverage);
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        vec3 graniteNormal = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+        graniteNormal.xy *= normalScale;
+        vec3 mossBump = rockNormal(rockMossNormal, mossPoint.zy, -vViewPosition, normal)*weights.x
+          + rockNormal(rockMossNormal, mossPoint.xz, -vViewPosition, normal)*weights.y
+          + rockNormal(rockMossNormal, mossPoint.xy, -vViewPosition, normal)*weights.z;
+        normal = normalize(mix(tbn * graniteNormal, mossBump, mossCoverage));
+      `);
+  };
+  return material;
+}
+
+function lowPlantGeometry(kind: AssetKind) {
+  const parts = [];
+  const rng = randomFrom(391);
+  for (let i = 0; i < (kind === 'fern' ? 6 : 4); i++) {
+    const a = i * 2.4 + rng() * .36;
+    const direction = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const cross = new THREE.Vector3(-direction.z, .46, direction.x);
+    if (kind === 'grass' || kind === 'moss') {
+      const height = kind === 'moss' ? .25 : .71;
+      const plane = new THREE.PlaneGeometry(1.0, height);
+      plane.translate(0, height * .38, 0);
+      plane.rotateY(a);
+      parts.push(plane);
+    } else {
+      const length = (kind === 'fern' ? .83 : .48) * (.68 + rng() * .52);
+      const tip = direction.multiplyScalar(length);
+      tip.y = (kind === 'fern' ? .38 : .54) * (.68 + rng() * .42);
+      const stalk = new THREE.Vector3(0, .04, 0);
+      parts.push(card(stalk, tip, cross.multiplyScalar(kind === 'fern' ? .19 : .21)));
+    }
+  }
+  return join(parts);
+}
+
+interface Batch { mesh: THREE.InstancedMesh; entries: Specimen[]; }
+
+function batch(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, entries: Specimen[], shadows: boolean) {
+  entries.sort((a, b) => a.rank - b.rank);
+  const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
+  for (const [index, entry] of entries.entries()) {
+    dummy.position.set(entry.x, entry.y, entry.z);
+    dummy.rotation.set(0, entry.rotation, 0);
+    dummy.scale.set(entry.size * entry.width, entry.size, entry.size * entry.width);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(index, dummy.matrix);
+    color.setRGB(entry.tone, entry.tone * 1.015, entry.tone * .93);
+    mesh.setColorAt(index, color);
+  }
+  mesh.computeBoundingSphere();
+  mesh.castShadow = shadows;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return { mesh, entries };
+}
+
+function limit(batch: Batch, density: number) {
+  let start = 0, end = batch.entries.length;
+  while (start < end) {
+    const index = (start + end) >>> 1;
+    if (batch.entries[index].rank <= density) start = index + 1;
+    else end = index;
+  }
+  batch.mesh.count = start;
+}
+
+export function makeVegetation(uniforms: MaterialSettings, maps: {
+  bark: THREE.Texture;
+  barkNormal: THREE.Texture;
+  birch: SurfaceMaps;
+  rock: SurfaceMaps;
+  moss: SurfaceMaps;
+}) {
+  const group = new THREE.Group();
+  const rng = randomFrom(99847);
+  const treeKinds: TreeKind[] = ['spruce', 'pine', 'birch'];
+  const plantKinds = ['fern', 'bilberry', 'grass', 'moss'] as const;
+  const treeBatches: Batch[] = [];
+  const plantChunks: { group: THREE.Group; x: number; z: number; batches: Record<(typeof plantKinds)[number], Batch> }[] = [];
+  const obstacles = new Map<string, Obstacle[]>();
+  const rockSpecs: Specimen[] = [];
+  const branchSpecs: Specimen[] = [];
+
+  const addObstacle = (x: number, z: number, radius: number, rank: number) => {
+    const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+    const list = obstacles.get(key) ?? [];
+    list.push({ x, z, radius, rank });
+    obstacles.set(key, list);
+  };
+  const specimen = (x: number, z: number, size: number, rank: number, width = 1) => ({
+    x, z, size, rank, width, y: heightAt(x, z), rotation: rng() * TAU, tone: .66 + rng() * .39,
+  });
+
+  const trunks = new THREE.MeshStandardMaterial({ map: maps.bark, normalMap: maps.barkNormal, normalScale: new THREE.Vector2(.72, .72), roughness: .94 });
+  const birch = new THREE.MeshStandardMaterial({
+    map: maps.birch.color, normalMap: maps.birch.normal, roughnessMap: maps.birch.roughness,
+    normalScale: new THREE.Vector2(.65, .65), roughness: .95,
+  });
+  const rockMat = boulderMaterial(maps.rock, maps.moss, uniforms);
+  const rock = boulderGeometry();
+
+  for (let i = 0; i < 740; i++) {
+    const x = (rng() - .5) * (WORLD_SIZE - 2), z = (rng() - .5) * (WORLD_SIZE - 2);
+    if (pathDistance(x, z) < 1.67) continue;
+    const size = .075 + Math.pow(rng(), 4.0) * 1.6;
+    const entry = specimen(x, z, size, 0, 1.14 + rng() * .67);
+    entry.y -= size * .28;
+    rockSpecs.push(entry);
+    if (size > .58) addObstacle(x, z, size * 1.1, 0);
+  }
+  for (const [x, z, size] of [[7.8, 13.2, 1.14], [8.6, 12.1, .83], [-.6, 9, 1.31], [2.9, 2, 1.15], [11, 16.1, .82], [10.7, 14, 1.42]]) {
+    rockSpecs.push(specimen(x, z, size, 0, 1.43));
+    addObstacle(x, z, size * 1.17, 0);
+  }
+
+  for (let i = 0; i < 100; i++) {
+    const x = (rng() - .5) * 130, z = (rng() - .5) * 130;
+    if (pathDistance(x, z) > 2.4) branchSpecs.push(specimen(x, z, .27 + rng() * 1.05, 0));
+  }
+  branchSpecs.push(specimen(8.4, 7.2, 1.48, 0));
+  batch(group, rock, rockMat, rockSpecs, true);
+  batch(group, tube(new THREE.Vector3(-1.5, .10, .07), new THREE.Vector3(1.0, .15, .09), .16, .075, 7), trunks, branchSpecs, true);
+  const stumps = branchSpecs.filter((_, i) => i % 3 === 1);
+  batch(group, new THREE.CylinderGeometry(.17, .25, .36, 8).translate(0, .11, 0), trunks, stumps, true);
+  for (const stump of stumps) addObstacle(stump.x, stump.z, stump.size * .17, 0);
+
+  const variantCount = 5;
+  const trees = Array.from({ length: treeKinds.length }, () => Array.from({ length: variantCount }, () => [] as Specimen[]));
+  const placeTree = (x: number, z: number, size: number, kind: number, rank: number) => {
+    const entry = specimen(x, z, size, rank, .73 + rng() * .42);
+    trees[kind][Math.floor(rng() * variantCount)].push(entry);
+    addObstacle(x, z, size * (kind === 2 ? .012 : .018), rank);
+  };
+  for (let z = -70; z < 71; z += 2.65) {
+    for (let x = -70; x < 71; x += 2.65) {
+      const px = x + rng() * 2.35, pz = z + rng() * 2.35;
+      const grove = noise(px * .038, pz * .039 + 8);
+      if (pathDistance(px, pz) < 1.75 || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
+        rng() > .64 + grove * .19 - opening(px, pz) * .55) continue;
+      const kind = rng() < .12 + opening(px, pz) * .16 ? 2 : rng() < .22 - grove * .12 ? 1 : 0;
+      const young = rng() < .16;
+      const size = young ? 1.1 + rng() * 5.3 : 9 + rng() * (kind === 1 ? 13 : 10) + grove * 2;
+      const distant = Math.max(Math.abs(px), Math.abs(pz)) > 49;
+      placeTree(px, pz, size, kind, distant ? Math.min(.5, rng()) : rng());
+    }
+  }
+  for (const [x, z, size, kind] of [[-.5, 18, 16, 0], [8.4, 17.5, 18, 0], [-.8, 4.9, 17, 1], [8.8, 8.5, 17, 2], [-6, 10.8, 17, 0], [13, 6.7, 16, 0], [6.2, 2.7, 10, 0], [7.3, 13, 3.7, 0]]) {
+    placeTree(x, z, size, kind, .18);
+  }
+  for (const [kindIndex, kind] of treeKinds.entries()) {
+    const material = foliage(kind, uniforms, .077);
+    for (let v = 0; v < variantCount; v++) {
+      for (const distant of [false, true]) {
+        const entries = trees[kindIndex][v].filter(e => (Math.max(Math.abs(e.x), Math.abs(e.z)) > 43) === distant);
+        if (!entries.length) continue;
+        const geometry = treeGeometry(kind, v, distant);
+        treeBatches.push(batch(group, geometry.wood, kind === 'birch' ? birch : trunks, entries, true));
+        const crowns = batch(group, geometry.leaves, material, entries, true);
+        crowns.mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking, map: material.map, alphaTest: material.alphaTest, side: THREE.DoubleSide,
+        });
+        treeBatches.push(crowns);
+      }
+    }
+  }
+
+  const plantParts = plantKinds.map(kind => ({ kind, mat: foliage(kind, uniforms, kind === 'moss' ? .023 : .36), geometry: lowPlantGeometry(kind) }));
+  for (let cz = -WORLD_SIZE / 2; cz < WORLD_SIZE / 2; cz += cell) {
+    for (let cx = -WORLD_SIZE / 2; cx < WORLD_SIZE / 2; cx += cell) {
+      const zone = new THREE.Group();
+      const entries: Record<(typeof plantKinds)[number], Specimen[]> = { fern: [], bilberry: [], grass: [], moss: [] };
+      for (let i = 0; i < 710; i++) {
+        const x = cx + rng() * cell, z = cz + rng() * cell;
+        if (pathDistance(x, z) < .94 + rng() * .43) continue;
+        const damp = moisture(x, z);
+        const patch = noise(x * .22, z * .22 + 12);
+        const roll = rng();
+        const rank = rng();
+        if (roll < .6) entries.moss.push(specimen(x, z, .15 + rng() * .43 + damp * .19, Math.min(1, rank * 1.1 + (1 - damp) * .17)));
+        else if (roll < .81 && damp > .47) entries.fern.push(specimen(x, z, .28 + rng() * .8, rank));
+        else if (patch > .04 && opening(x, z) < .72) entries.bilberry.push(specimen(x, z, .24 + rng() * .55, rank));
+        else if (patch < -.08 || opening(x, z) > .25) entries.grass.push(specimen(x, z, .14 + rng() * .57, rank));
+      }
+      const batches = Object.fromEntries(plantParts.map(p => [p.kind, batch(zone, p.geometry, p.mat, entries[p.kind], false)])) as typeof plantChunks[number]['batches'];
+      group.add(zone);
+      plantChunks.push({ group: zone, x: cx + cell / 2, z: cz + cell / 2, batches });
+    }
+  }
+
+  function collides(x: number, z: number, density: number) {
+    const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nearby = obstacles.get(`${cx + dx},${cz + dz}`);
+        if (nearby?.some(o => o.rank <= density && (o.x - x) ** 2 + (o.z - z) ** 2 < (o.radius + .24) ** 2)) return true;
+      }
+    }
+    return false;
+  }
+
+  function detail(x: number, z: number, vegetation: number, moss: number, distance: number) {
+    for (const chunk of plantChunks) {
+      const dist = Math.hypot(chunk.x - x, chunk.z - z);
+      chunk.group.visible = dist < distance;
+      if (!chunk.group.visible) continue;
+      const fade = dist < distance * .58 ? 1 : .54;
+      for (const kind of plantKinds) limit(chunk.batches[kind], (kind === 'moss' ? moss : vegetation) * fade);
+    }
+  }
+
+  return { group, collides, detail, treeDensity: (ratio: number) => treeBatches.forEach(b => limit(b, ratio)) };
+}

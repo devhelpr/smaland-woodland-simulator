@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#171b15">
+    <meta name="description" content="Wandel door een procedureel bos in Småland en stel het landschap en het licht live af.">
+    <title>Småland — Bossimulator</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="forest" aria-label="Interactief driedimensionaal wandelbos"></canvas>
+      <div class="shade" aria-hidden="true"></div>
+      <header class="top">
+        <div class="brand">
+          <div class="brand-mark" data-icon="trees" aria-hidden="true"></div>
+          <div><strong>SMÅLAND</strong><span>BOSSIMULATOR</span></div>
+        </div>
+        <div class="tools">
+          <button id="help" class="icon-button" type="button" title="Bediening" aria-label="Bediening" data-icon="help"></button>
+          <button id="fullscreen" class="icon-button" type="button" title="Volledig scherm" aria-label="Volledig scherm" data-icon="maximize"></button>
+          <button id="settings" class="icon-button active" type="button" title="Instellingen" aria-label="Instellingen" aria-controls="panel" aria-expanded="true" data-icon="sliders"></button>
+        </div>
+      </header>
+
+      <aside id="panel" aria-label="Bosinstellingen">
+        <div class="panel-title">
+          <span class="section-icon" data-icon="sliders" aria-hidden="true"></span>
+          <h2>Bosinstellingen</h2>
+          <button id="close-settings" class="bare" type="button" title="Paneel sluiten" aria-label="Paneel sluiten" data-icon="close"></button>
+        </div>
+        <div class="panel-content">
+          <section class="setting-section">
+            <h3>Sfeer</h3>
+            <div id="presets" class="presets" aria-label="Sfeerpresets">
+              <button type="button" data-preset="morning" data-icon="sunrise">Ochtend</button>
+              <button type="button" data-preset="day" data-icon="sun">Middag</button>
+              <button type="button" data-preset="overcast" data-icon="cloud">Bewolkt</button>
+            </div>
+          </section>
+          <section class="setting-section">
+            <h3><span data-icon="sun" aria-hidden="true"></span> Licht &amp; weer</h3>
+            <div id="weather-settings"></div>
+          </section>
+          <section class="setting-section">
+            <h3><span data-icon="leaf" aria-hidden="true"></span> Landschap</h3>
+            <div id="land-settings"></div>
+          </section>
+          <section class="setting-section graphics">
+            <label for="quality"><span data-icon="layers" aria-hidden="true"></span> Beeldkwaliteit</label>
+            <select id="quality">
+              <option value="low">Laag</option>
+              <option value="balanced" selected>Gebalanceerd</option>
+              <option value="high">Hoog</option>
+            </select>
+          </section>
+        </div>
+        <div class="panel-footer">
+          <button id="reset" type="button" data-icon="reset">Herstel standaard</button>
+        </div>
+      </aside>
+
+      <section id="intro" aria-labelledby="intro-title">
+        <div class="place"><span data-icon="pin" aria-hidden="true"></span> HOLMAHULT, ZWEDEN</div>
+        <h1 id="intro-title">Het bos<br>van Småland<span>.</span></h1>
+        <p>Wandel tussen de sparren en ontdek de met mos begroeide bosbodem.</p>
+        <button id="walk" type="button" data-icon="footprints" disabled>Begin de wandeling</button>
+      </section>
+      <div id="reticle" aria-hidden="true" hidden></div>
+      <div id="touch-controls" hidden>
+        <div id="touch-pad" aria-label="Looprichting">
+          <button type="button" data-move="KeyW" aria-label="Vooruit">↑</button>
+          <button type="button" data-move="KeyA" aria-label="Links">←</button>
+          <button type="button" data-move="KeyS" aria-label="Achteruit">↓</button>
+          <button type="button" data-move="KeyD" aria-label="Rechts">→</button>
+        </div>
+        <button id="stop-touch" type="button" class="icon-button" aria-label="Wandeling pauzeren" data-icon="pause"></button>
+      </div>
+
+      <footer class="hud">
+        <div class="controls-hint">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Lopen</span>
+          <span><kbd data-icon="mouse" aria-label="Muis"></kbd> Kijken</span>
+          <span><kbd>Shift</kbd> Rennen</span>
+          <span><kbd>Esc</kbd> Pauze</span>
+        </div>
+        <div class="touch-hint">Sleep om rond te kijken</div>
+        <div class="orientation" aria-label="Oriëntatie"><i id="heading" data-icon="compass" aria-hidden="true"></i><span id="bearing">N · 0°</span></div>
+      </footer>
+      <div id="notice" role="status">Bos laden…</div>
+      <dialog id="help-dialog">
+        <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
+        <h2>Bediening</h2>
+        <dl>
+          <dt>W A S D / pijltjes</dt><dd>Lopen</dd>
+          <dt>Muis / slepen</dt><dd>Rondkijken</dd>
+          <dt>Shift</dt><dd>Rennen</dd>
+          <dt>Esc</dt><dd>Pauzeren</dd>
+          <dt>R</dt><dd>Terug naar het startpunt</dd>
+        </dl>
+        <p>Op een aanraakscherm gebruik je de pijltjes om te lopen. Sleep over het bos om rond te kijken.</p>
+      </dialog>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
