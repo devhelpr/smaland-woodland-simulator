@@ -5,7 +5,7 @@ import { makeSky, type SkyPalette } from './sky';
 import { makeLake } from './lake';
 import { makeForestFloor } from './forest-floor';
 import { makeStructures } from './structures';
-import { sunsetOverlook } from './landmarks';
+import { sunsetOverlook, towers } from './landmarks';
 import { makeAssetEditor } from './asset-editor';
 import { makeAssetPreview } from './asset-preview';
 import { defaultAssets, type AssetSettings } from './assets';
@@ -52,6 +52,8 @@ const notice = element('notice');
 const walkButton = element<HTMLButtonElement>('walk');
 const lakeButton = element<HTMLButtonElement>('lake-view');
 const sunsetButton = element<HTMLButtonElement>('sunset-view');
+const towersButton = element<HTMLButtonElement>('towers-view');
+const towerDialog = element<HTMLDialogElement>('tower-dialog');
 const qualitySelect = element<HTMLSelectElement>('quality');
 const panel = element('panel');
 const assetsPanel = element('asset-panel');
@@ -512,6 +514,29 @@ async function init() {
     moveTo({ x, z, yaw: Math.atan2(-Math.sin(azimuth),-Math.cos(azimuth)), pitch: -.028 });
     start();
   });
+  towersButton.addEventListener('click', () => {
+    if (!worldReady || walking || locking) return;
+    towerDialog.showModal();
+    element('tower-destinations').querySelector('button')?.focus();
+  });
+  for (const tower of towers) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = tower.name;
+    button.addEventListener('click', () => {
+      towerDialog.close();
+      towersButton.blur();
+      if (!worldReady || walking || locking) return;
+      const distance = 5.1;
+      const x = tower.x + Math.sin(tower.angle) * distance;
+      const z = tower.z + Math.cos(tower.angle) * distance;
+      const target = heightAt(tower.x, tower.z) + tower.height;
+      const pitch = Math.atan2(target - heightAt(x, z) - 1.69, distance);
+      moveTo({ x, z, yaw: tower.angle, pitch });
+      start();
+    });
+    element('tower-destinations').append(button);
+  }
   element('stop-touch').addEventListener('click', pause);
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
@@ -590,8 +615,6 @@ async function init() {
       const dx = (side * Math.cos(yaw) - forward * Math.sin(yaw)) * speed * delta;
       const dz = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) * speed * delta;
       const edge = WORLD_SIZE / 2 - 2;
-      const x = THREE.MathUtils.clamp(player.x + dx, -edge, edge);
-      const z = THREE.MathUtils.clamp(player.z + dz, -edge, edge);
       const density = config.trees / 100;
       const move = (px: number, pz: number) => {
         const support = structures.step(px,pz,player.feet);
@@ -604,8 +627,12 @@ async function init() {
         player.feet = support;
         return changed;
       };
-      if (dx) moved = move(x,player.z);
-      if (dz) moved = move(player.x,z) || moved;
+      // Short steps keep a steep ladder traversable on slower frames and while running.
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .11));
+      for (let i = 0; i < steps; i++) {
+        if (dx) moved = move(THREE.MathUtils.clamp(player.x + dx / steps, -edge, edge), player.z) || moved;
+        if (dz) moved = move(player.x, THREE.MathUtils.clamp(player.z + dz / steps, -edge, edge)) || moved;
+      }
       if (moved) stride += speed * delta * 4.15;
     }
     const bob = moved && !matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.sin(stride) * .032 : 0;
@@ -654,7 +681,7 @@ async function init() {
       worldReady = true;
       walkButton.disabled = false;
       lakeButton.disabled = false;
-      sunsetButton.disabled = false;
+      sunsetButton.disabled = towersButton.disabled = false;
       forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
       notice.hidden = true;
     }
@@ -665,7 +692,8 @@ async function init() {
     pause();
     walkButton.disabled = true;
     lakeButton.disabled = true;
-    sunsetButton.disabled = true;
+    sunsetButton.disabled = towersButton.disabled = true;
+    if (towerDialog.open) towerDialog.close();
     closeAssetPreview();
     forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = true;
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
@@ -673,7 +701,7 @@ async function init() {
   canvas.addEventListener('webglcontextrestored', () => {
     walkButton.disabled = false;
     lakeButton.disabled = false;
-    sunsetButton.disabled = false;
+    sunsetButton.disabled = towersButton.disabled = false;
     forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
     updateShadow();
     notice.hidden = true;

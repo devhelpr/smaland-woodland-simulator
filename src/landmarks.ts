@@ -1,11 +1,9 @@
 export const towers = [
-  { x: 20, z: 7, angle: .40, height: 3.3, enclosed: false },
-  { x: -89, z: 51, angle: -1.18, height: 3.8, enclosed: true },
-  { x: 77, z: -97, angle: 1.28, height: 4.2, enclosed: false },
-  { x: -124, z: -132, angle: -.62, height: 3.5, enclosed: true },
+  { name: 'Bij het startpad', x: 20, z: 7, angle: .22, height: 1.96 },
+  { name: 'Zuidwestelijke heuvel', x: -88, z: 57.8, angle: 3.30, height: 2.15 },
+  { name: 'Noordoostelijke heuvel', x: 77, z: -100.5, angle: .18, height: 2.30 },
+  { name: 'Noordwestelijke heuvel', x: -121, z: -134.5, angle: -.18, height: 2.10 },
 ];
-
-export const towerApproach = 6.2;
 
 export const dock = { x: -2.75, z: -25.5, length: 8.5, width: 1.45, rise: .32 };
 

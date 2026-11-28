@@ -1,51 +1,93 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { dock, towerApproach, towers } from './landmarks';
-import { heightAt, lake, lakeRatio, randomFrom } from './terrain';
+import { dock, towers } from './landmarks';
+import { heightAt, lake, lakeRatio, noise, randomFrom } from './terrain';
 
 const stepLimit = .43;
-const stairWidth = .58;
-const deckEdge = 1.22;
+const deckWidth = .94;
+const deckDepth = .87;
+const ladderWidth = .34;
+const ladderTop = .75;
+const ladderEnd = 2.0;
+
+function treatedTimber() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const pixels = ctx.createImageData(canvas.width, canvas.height);
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const warp = x + 2.0 * noise(x * .035, y * .008);
+      const band = noise(warp * .32, y * .012) * 18 + noise(warp * .086, y * .006) * 25;
+      const grain = 171 + band + noise(x * .69, y * .054) * 8;
+      const index = (y * canvas.width + x) * 4;
+      pixels.data[index] = grain + 1;
+      pixels.data[index + 1] = grain + 12;
+      pixels.data[index + 2] = grain - 29;
+      pixels.data[index + 3] = 255;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const rng = randomFrom(8103);
+  for (let i = 0; i < 6; i++) {
+    const x = 11 + rng() * 106, y = 18 + rng() * 470;
+    const width = 1.7 + rng() * 2.6, height = width * (2 + rng());
+    ctx.fillStyle = '#514c4166';
+    ctx.beginPath();
+    ctx.ellipse(x, y, width * .65, height * .60, -.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#655d4d47';
+    for (const scale of [1, 1.45, 1.9]) {
+      ctx.beginPath();
+      ctx.ellipse(x, y, width * scale, height * scale, -.08, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
 
 export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   const group = new THREE.Group();
-  const timber = new THREE.MeshStandardMaterial({
-    map: wood, normalMap: woodNormal, normalScale: new THREE.Vector2(.28,.28),
+  const dockWood = new THREE.MeshStandardMaterial({
+    map: wood, normalMap: woodNormal, normalScale: new THREE.Vector2(.28, .28),
     vertexColors: true, roughness: .91,
   });
-  const dockWood = timber.clone();
-  const roof = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: .91, metalness: .08,
-  });
+  const towerWood = new THREE.MeshStandardMaterial({ map: treatedTimber(), vertexColors: true, roughness: .91 });
+  const topWood = towerWood.clone();
+  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .91, metalness: .08 });
   const brown = new THREE.Color('#c7bbae');
   const pale = new THREE.Color('#e0d9ca');
   const charcoal = new THREE.Color('#514d45');
   const rng = randomFrom(1731);
 
-  function builder(parent: THREE.Group, woodMaterial = timber) {
-    const boards: THREE.BufferGeometry[] = [], metal: THREE.BufferGeometry[] = [];
-    const add = (geo: THREE.BufferGeometry, tone: THREE.Color, steel = false) => {
+  function builder(parent: THREE.Group, woodMaterial: THREE.Material, trimMaterial = metal) {
+    const boards: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
+    const add = (geo: THREE.BufferGeometry, tone: THREE.Color, accent = false) => {
       const shade = tone.clone().multiplyScalar(.80+rng()*.29);
       const colors: number[] = [];
       for (let i = 0; i < geo.attributes.position.count; i++) colors.push(shade.r,shade.g,shade.b);
       geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-      (steel ? metal : boards).push(geo);
+      (accent ? trim : boards).push(geo);
     };
-    const box = (x: number,y: number,z: number,sx: number,sy: number,sz: number, color = brown, tilt = 0, steel = false) => {
+    const box = (x: number,y: number,z: number,sx: number,sy: number,sz: number, color = brown, tilt = 0, accent = false) => {
       const geo = new THREE.BoxGeometry(sx,sy,sz);
       if (tilt) geo.rotateZ(tilt);
-      add(geo.translate(x,y,z),color,steel);
+      add(geo.translate(x,y,z),color,accent);
     };
-    const beam = (a: THREE.Vector3,b: THREE.Vector3,sx: number,sz: number,color = brown) => {
+    const beam = (a: THREE.Vector3,b: THREE.Vector3,sx: number,sz: number,color = brown, accent = false) => {
       const direction = b.clone().sub(a);
       const geo = new THREE.BoxGeometry(sx,direction.length(),sz);
       geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize()));
       const center = a.clone().lerp(b,.5);
-      add(geo.translate(center.x,center.y,center.z),color);
+      add(geo.translate(center.x,center.y,center.z),color,accent);
     };
     const finish = () => {
-      for (const [parts,material] of [[boards,woodMaterial],[metal,roof]] as const) {
+      for (const [parts,material] of [[boards,woodMaterial],[trim,trimMaterial]] as const) {
         if (!parts.length) continue;
         const mesh = new THREE.Mesh(mergeGeometries(parts)!,material);
         for (const part of parts) part.dispose();
@@ -89,76 +131,87 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
 
   const views = towers.map(site => {
     const building = new THREE.Group();
-    building.position.set(site.x,heightAt(site.x,site.z),site.z);
+    building.position.set(site.x, heightAt(site.x, site.z), site.z);
     building.rotation.y = site.angle;
     group.add(building);
-    const frame = builder(building);
+    const frame = builder(building, towerWood, topWood);
+    const sawnWood = new THREE.Color('#ded9bb');
+    const braceWood = new THREE.Color('#cbc5a0');
+    const ladderWood = new THREE.Color('#e2d7a9');
     const floor = site.height;
-    const localToWorld = (x: number,z: number) => ({
-      x: site.x + Math.cos(site.angle)*x + Math.sin(site.angle)*z,
-      z: site.z - Math.sin(site.angle)*x + Math.cos(site.angle)*z,
-    });
-    const baseAt = (x: number,z: number) => {
-      const p = localToWorld(x,z);
-      return heightAt(p.x,p.z)-building.position.y;
-    };
+    const rim = floor + 1.13;
+    const c = Math.cos(site.angle), s = Math.sin(site.angle);
+    const baseAt = (x: number, z: number) => heightAt(site.x + c*x + s*z, site.z - s*x + c*z) - building.position.y;
+    const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const post = (sx: number, sz: number, at: number) => point(
+      sx * THREE.MathUtils.lerp(1.12, .69, at / rim),
+      at,
+      sz * THREE.MathUtils.lerp(1.02, .64, at / rim),
+    );
 
-    for (const sx of [-1,1]) {
-      for (const sz of [-1,1]) {
-        const x = sx*1.33, z = sz*1.36;
-        frame.beam(new THREE.Vector3(x,baseAt(x,z)-.30,z),new THREE.Vector3(sx*1.045,floor-.08,sz*1.045),.19,.19);
-        frame.box(sx*1.045,floor+1.03,sz*1.045,.14,2.15,.14);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const foot = post(sx, sz, 0);
+        foot.y = baseAt(foot.x, foot.z) - .23;
+        frame.beam(foot, post(sx, sz, rim + .055), .125, .145, sawnWood);
       }
-      const under = Math.max(baseAt(sx*1.2,1.19),baseAt(sx*1.2,-1.19))+.38;
-      frame.beam(new THREE.Vector3(sx*1.2,under,-1.25),new THREE.Vector3(sx*1.045,floor-.46,1.07),.09,.12);
-      frame.beam(new THREE.Vector3(sx*1.2,under,1.25),new THREE.Vector3(sx*1.045,floor-.46,-1.07),.09,.12);
-      frame.box(sx*1.02,floor-.19,0,.15,.22,2.55);
-    }
-    frame.beam(new THREE.Vector3(-1.19,baseAt(-1.19,-1.21)+.45,-1.22),new THREE.Vector3(1.05,floor-.35,-1.05),.10,.11);
-    frame.beam(new THREE.Vector3(1.19,baseAt(1.19,-1.21)+.45,-1.22),new THREE.Vector3(-1.05,floor-.35,-1.05),.10,.11);
-    for (let i = 0; i < 12; i++) frame.box(0,floor-.065,-1.126+i*.204,2.52,.13,.196,pale);
-
-    // Open sight lines below the eaves, with horizontal weathered cladding on the sheltered models.
-    for (const side of [-1,1]) {
-      for (let i = 0; i < 5; i++) {
-        const y = floor+.14+i*.168;
-        frame.box(side*1.16,y,0,.085,.159,2.43);
-        frame.box(side*.895,y,1.19,.57,.159,.085);
-        if (site.enclosed) frame.box(0,y+.84,-1.19,2.43,.159,.085);
+      for (const sz of [-1, 1]) {
+        const low = post(sx, sz, .18);
+        low.y += baseAt(low.x, low.z);
+        frame.beam(low, post(sx, -sz, floor - .14), .095, .058, braceWood);
       }
     }
-    for (let i = 0; i < 5; i++) frame.box(0,floor+.14+i*.168,-1.19,2.43,.159,.085);
-    for (const side of [-1,1]) {
-      frame.box(side*.67,floor+2.02,0,1.57,.11,2.91,charcoal,-side*.23,true);
-      for (let i=0;i<11;i++) frame.box(side*.67,floor+2.083,-1.345+i*.269,1.57,.022,.021,charcoal,-side*.23,true);
+    for (const side of [-1, 1]) {
+      const low = post(side, -1, .19);
+      low.y += baseAt(low.x, low.z);
+      frame.beam(low, post(-side, -1, floor - .14), .10, .06, braceWood);
     }
-    frame.box(0,floor+2.23,0,.22,.075,2.98,charcoal,0,true);
 
-    const stairTop = 1.20, stairEnd = towerApproach;
-    const bottom = baseAt(0,stairEnd);
-    const count = Math.ceil((floor-bottom)/.203);
-    const run = (stairEnd-stairTop)/count;
-    const rise = (floor-bottom)/count;
-    const stairHeight = (z: number) => floor - Math.floor(THREE.MathUtils.clamp((z-stairTop)/run,0,count))*rise;
-    for (let i = 0; i < count; i++) {
-      frame.box(0,floor-i*rise-.063,stairTop+(i+.5)*run,1.19,.126,run-.008,pale);
+    const deckBoards = 10;
+    const spacing = 2 * deckDepth / deckBoards;
+    for (let i = 0; i < deckBoards; i++) {
+      const z = -deckDepth + (i + .5) * spacing;
+      frame.beam(point(-deckWidth, floor - .032, z), point(deckWidth, floor - .032, z), .064, spacing - .012, sawnWood);
     }
-    for (const side of [-1,1]) {
-      const x = side*.605;
-      frame.beam(new THREE.Vector3(x,bottom-.11,stairEnd),new THREE.Vector3(x,floor-.16,stairTop),.12,.16);
-      frame.beam(new THREE.Vector3(x,bottom+.76,stairEnd),new THREE.Vector3(x,floor+.82,stairTop),.08,.09);
-      for (let i = 0; i <= 3; i++) {
-        const z = THREE.MathUtils.lerp(stairTop,stairEnd,i/3);
-        frame.box(x,stairHeight(z)+.35,z,.083,.84,.083);
+
+    for (const y of [floor - .095, floor + .56, rim]) {
+      const atRim = y === rim;
+      const halfX = Math.abs(post(1, 1, y).x) + .085;
+      const halfZ = Math.abs(post(1, 1, y).z) + .08;
+      const height = y < floor ? .19 : .125;
+      // Wide perimeter boards, with the rear opening for the ladder.
+      const rail = (x0: number, z0: number, x1: number, z1: number) => {
+        const horizontal = z0 === z1;
+        frame.beam(point(x0, y, z0), point(x1, y, z1), horizontal ? height : .072, horizontal ? .072 : height, sawnWood, atRim);
+      };
+      rail(-halfX, -halfZ, halfX, -halfZ);
+      rail(-halfX, -halfZ, -halfX, halfZ);
+      rail(halfX, -halfZ, halfX, halfZ);
+      if (y < floor) rail(-halfX, halfZ, halfX, halfZ);
+      else {
+        rail(-halfX, halfZ, -.35, halfZ);
+        rail(.35, halfZ, halfX, halfZ);
       }
+    }
+
+    const bottom = baseAt(0, ladderEnd);
+    const ladderHeight = (z: number) => THREE.MathUtils.lerp(floor, bottom,
+      THREE.MathUtils.clamp((z - ladderTop) / (ladderEnd - ladderTop), 0, 1));
+    for (const side of [-1, 1]) {
+      const x = side * ladderWidth;
+      frame.beam(point(x, baseAt(x, ladderEnd) - .12, ladderEnd), point(x, floor + .40, ladderTop - .25), .086, .087, ladderWood);
+    }
+    const rungCount = Math.ceil((floor - bottom) / .265);
+    for (let i = 1; i <= rungCount; i++) {
+      const t = i / (rungCount + 1);
+      const y = THREE.MathUtils.lerp(bottom - .04, floor + .03, t);
+      const z = THREE.MathUtils.lerp(ladderEnd, ladderTop - .04, t);
+      frame.beam(point(-ladderWidth, y, z), point(ladderWidth, y, z), .085, .064, braceWood);
     }
     frame.finish();
 
-    const toLocal = (x: number,z: number) => ({
-      x: Math.cos(site.angle)*(x-site.x)-Math.sin(site.angle)*(z-site.z),
-      z: Math.sin(site.angle)*(x-site.x)+Math.cos(site.angle)*(z-site.z),
-    });
-    return { building,site,floor,stairTop,stairEnd,stairHeight,toLocal,base: building.position.y };
+    const toLocal = (x: number, z: number) => ({ x: c*(x-site.x)-s*(z-site.z), z: s*(x-site.x)+c*(z-site.z) });
+    return { building, site, floor, ladderHeight, toLocal, base: building.position.y };
   });
 
   function step(x: number,z: number,feet: number): number | null {
@@ -167,18 +220,19 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     if (onPier && dockHeight(x) <= feet+stepLimit) return Math.max(ground,dockHeight(x));
     if (lakeRatio(x,z) < 1.012) return null;
     for (const tower of views) {
-      if (Math.hypot(x-tower.site.x,z-tower.site.z) > towerApproach+1) continue;
-      const p = tower.toLocal(x,z);
-      const floor = tower.base+tower.floor;
-      const xDistance = Math.abs(p.x);
-      if (p.z >= tower.stairTop && p.z <= tower.stairEnd+.01) {
-        const tread = tower.base+tower.stairHeight(p.z);
-        if (xDistance < stairWidth-.10 && tread <= feet+stepLimit) return Math.max(ground,tread);
-        if (xDistance >= stairWidth-.10 && xDistance < stairWidth+.18 && feet > tread-.29) return null;
+      if (Math.hypot(x-tower.site.x, z-tower.site.z) > ladderEnd + 1) continue;
+      const p = tower.toLocal(x, z);
+      const floor = tower.base + tower.floor;
+      const width = Math.abs(p.x);
+      const inLadderOpening = width < ladderWidth + .04;
+      if (p.z >= ladderTop && p.z <= ladderEnd && width < ladderWidth + .19) {
+        const tread = tower.base + tower.ladderHeight(p.z);
+        if (inLadderOpening) return tread <= feet + stepLimit ? Math.max(ground, tread) : null;
+        if (feet > tread - .27) return null;
       }
-      if (xDistance < deckEdge+.14 && p.z > -deckEdge-.13 && p.z < tower.stairTop+.17 && feet >= floor-.34) {
-        if (xDistance > deckEdge-.18 || p.z < -deckEdge+.18 || (p.z > tower.stairTop-.16 && xDistance >= stairWidth-.10)) return null;
-        return Math.max(ground,floor);
+      if (width < deckWidth + .18 && Math.abs(p.z) < deckDepth + .18 && feet >= floor - .35) {
+        if (width > deckWidth - .17 || p.z < -deckDepth + .17 || (p.z > deckDepth - .16 && !inLadderOpening)) return null;
+        return Math.max(ground, floor);
       }
     }
     return ground <= feet+stepLimit ? ground : null;
@@ -193,9 +247,9 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     },
     setAssets(assets: AssetSettings) {
       dockWood.color.set(assets.dockTint);
-      timber.color.set(assets.towerTint);
-      roof.color.set(assets.roofTint);
-      timber.roughness = dockWood.roughness = assets.woodRoughness / 100;
+      towerWood.color.set(assets.towerTint);
+      topWood.color.set(assets.roofTint).multiply(towerWood.color);
+      towerWood.roughness = topWood.roughness = dockWood.roughness = assets.woodRoughness / 100;
     },
   };
 }

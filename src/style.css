@@ -68,11 +68,11 @@ h1 { font-family: Georgia, serif; font-weight: 400; font-size: clamp(51px, 6.65v
 h1 span { color: var(--accent); }
 #intro p { color: #e1e5d6; font-size: 16px; line-height: 1.5; max-width: 335px; margin: 0 0 24px; }
 .intro-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#walk, #lake-view, #sunset-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
+#walk, #lake-view, #sunset-view, #towers-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
 #walk { background: #dae6a1; color: #222b19; border: 1px solid #eaf2bb; box-shadow: 0 5px 20px #131c11a6; }
 #walk:hover:not(:disabled) { background: #eef5be; }
-#lake-view { color: #edf0df; border: 1px solid #d2e0b67a; background: #1c291bd6; }
-#lake-view:hover:not(:disabled) { color: #eaf2bb; background: #39442b; }
+#lake-view, #towers-view { color: #edf0df; border: 1px solid #d2e0b67a; background: #1c291bd6; }
+#lake-view:hover:not(:disabled), #towers-view:hover:not(:disabled) { color: #eaf2bb; background: #39442b; }
 #sunset-view { color: #ffe4bd; border: 1px solid #e1b17a85; background: #493019df; }
 #sunset-view:hover:not(:disabled) { background: #644326; }
 .hud { position: absolute; inset: auto 28px 20px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; gap: 12px; }
@@ -85,6 +85,15 @@ kbd svg { width: 13px !important; height: 13px !important; }
 #reticle { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #ffffe0c9; pointer-events: none; box-shadow: 0 0 3px #000; }
 #notice { position: absolute; z-index: 3; left: 50%; top: 18px; transform: translateX(-50%); border: 1px solid var(--rim); border-radius: 8px; background: #1c251cf2; max-width: 65vw; padding: 8px 12px; text-align: center; font-size: 14px; }
 dialog { width: min(380px, 90vw); border: 1px solid #85916d61; border-radius: 14px; margin: auto; background: #22291e; box-shadow: 0 18px 60px #090f08ab; padding: 22px; color: #f4f3e8; }
+#tower-destinations { display: grid; gap: 7px; }
+#tower-destinations button {
+  padding: 10px 12px;
+  border: 1px solid var(--rim);
+  border-radius: 7px;
+  background: #2b3425;
+  text-align: left;
+}
+#tower-destinations button:hover { color: var(--accent); background: #39442b; }
 dialog::backdrop { background: #11170bc2; }
 dialog form { float: right; }
 dialog h2 { margin: 0 0 16px; }

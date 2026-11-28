@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { createNoise2D } from 'simplex-noise';
-import { dock, towerApproach, towers } from './landmarks';
+import { dock } from './landmarks';
 
 export const WORLD_SIZE = 456;
 export const CORE_SIZE = 144;
@@ -26,16 +26,12 @@ export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.
 
 type Point = readonly [number, number];
 const lineTo = (z: number): Point => [pathX(z), z];
-const toTower = (i: number): Point => {
-  const { x, z, angle } = towers[i];
-  return [x + Math.sin(angle)*towerApproach, z + Math.cos(angle)*towerApproach];
-};
 const tracks: Point[][] = [
   [lineTo(-13), [-2.9, -22], [dock.x - .62, dock.z], [dock.x, dock.z]],
-  [lineTo(9), [11, 10], toTower(0)],
-  [lineTo(36), [-27, 34], [-53, 45], [-71, 46], toTower(1), [-112, 64], [-161, 100], [-195, 138]],
-  [lineTo(-63), [22, -71], [50, -83], toTower(2), [111, -117], [148, -146], [182, -162]],
-  [lineTo(-87), [-40, -104], [-71, -111], [-95, -128], toTower(3), [-158, -162], [-190, -182]],
+  [lineTo(9), [11, 10], [22, 12.5]],
+  [lineTo(36), [-27, 34], [-53, 45], [-71, 46], [-94.7, 53.4], [-112, 64], [-161, 100], [-195, 138]],
+  [lineTo(-63), [22, -71], [50, -83], [82.9, -95.2], [111, -117], [148, -146], [182, -162]],
+  [lineTo(-87), [-40, -104], [-71, -111], [-95, -128], [-127.6, -127], [-158, -162], [-190, -182]],
 ];
 const segments = tracks.flatMap(track => track.slice(1).map(([endX,endZ], i) => {
   const [x,z] = track[i];

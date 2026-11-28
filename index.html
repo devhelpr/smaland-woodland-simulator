@@ -125,6 +125,7 @@
         <div class="intro-actions">
           <button id="walk" type="button" data-icon="footprints" disabled>Begin de wandeling</button>
           <button id="lake-view" type="button" data-icon="water" disabled>Naar het meer</button>
+          <button id="towers-view" type="button" aria-haspopup="dialog" aria-controls="tower-dialog" data-icon="pin" disabled>Naar de jachttorens</button>
           <button id="sunset-view" type="button" data-icon="sunset" hidden disabled>Bekijk zonsondergang</button>
         </div>
       </section>
@@ -150,6 +151,11 @@
         <div class="orientation" aria-label="Oriëntatie"><i id="heading" data-icon="compass" aria-hidden="true"></i><span id="bearing">N · 0°</span></div>
       </footer>
       <div id="notice" role="status">Bos laden…</div>
+      <dialog id="tower-dialog" aria-labelledby="tower-dialog-title">
+        <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
+        <h2 id="tower-dialog-title">Jachttorens</h2>
+        <div id="tower-destinations"></div>
+      </dialog>
       <dialog id="help-dialog">
         <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
         <h2>Bediening</h2>

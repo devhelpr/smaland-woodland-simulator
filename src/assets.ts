@@ -124,7 +124,7 @@ export const assetGroups: Group[] = [
     range('reflection', 'Weerspiegeling', 0, 125), tint('waterTint', 'Waterkleur'),
   ] },
   { id: 'houtwerk', label: 'Houtwerk', fields: [
-    tint('dockTint', 'Steiger'), tint('towerTint', 'Torens'), tint('roofTint', 'Daken'),
+    tint('dockTint', 'Steiger'), tint('towerTint', 'Torens'), tint('roofTint', 'Bovenrand toren'),
     range('woodRoughness', 'Ruwheid hout', 25, 100),
   ] },
 ];
