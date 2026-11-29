@@ -11,7 +11,7 @@ export function makeInstanceScale(mesh: InstancedMesh) {
   const original = mesh.instanceMatrix.array.slice();
   let width = 1, height = 1;
   return (nextWidth: number, nextHeight = nextWidth) => {
-    if (nextWidth === width && nextHeight === height) return;
+    if (nextWidth === width && nextHeight === height) return false;
     width = nextWidth;
     height = nextHeight;
     const matrices = mesh.instanceMatrix.array;
@@ -24,6 +24,7 @@ export function makeInstanceScale(mesh: InstancedMesh) {
     }
     mesh.instanceMatrix.needsUpdate = true;
     refreshInstanceBounds(mesh);
+    return true;
   };
 }
 

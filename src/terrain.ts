@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
+import type { Habitat } from './habitat';
 import { createNoise2D } from 'simplex-noise';
 import { dock } from './landmarks';
 
@@ -127,7 +128,7 @@ float surfaceNoise(vec2 p) {
 }
 `;
 
-export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: THREE.Texture) {
+export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: THREE.Texture, habitat: Habitat) {
   const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
   const appearance = {
     mossScale: { value: 1 }, mossTint: { value: new THREE.Color() }, soilTint: { value: new THREE.Color() },
@@ -135,6 +136,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       ...appearance,
+      habitatMap: { value: habitat.texture }, habitatUV: { value: habitat.uv },
       mossCover: settings.moss, autumnAmount: settings.autumn,
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite },
       mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
@@ -148,6 +150,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         varying vec3 vForestNormal;
         uniform float mossCover, autumnAmount, mossScale;
         uniform vec3 mossTint, soilTint;
+        uniform sampler2D habitatMap;
+        uniform vec2 habitatUV;
         uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         ${surfaceNoiseGLSL}
         ${lakeRatioGLSL}
@@ -166,8 +170,9 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec3 n = normalize(vForestNormal);
         vec3 weights = pow(abs(n), vec3(6.0));
         weights /= dot(weights, vec3(1.0));
-        float damp = surfaceNoise(p*.23 + vec2(8.0, 3.0));
-        float mossPattern = damp*.54 + surfaceNoise(p*1.52)*.33 + surfaceNoise(p*7.3)*.13;
+        vec4 habitat = texture2D(habitatMap, p * habitatUV.x + habitatUV.y);
+        float damp = habitat.r;
+        float mossPattern = habitat.a * .86 + surfaceNoise(p * 4.5) * .14;
         float trail = 3.8 * sin((p.y - 4.0)*.063) + 2.8 * sin(p.y*.117)
           + smoothstep(45.0,95.0,abs(p.y)) * (16.0*sin(p.y*.020) + 8.0*sin(p.y*.039));
         float pathEdge = min(abs(p.x - trail), sqrt(${branchGLSL}) + .28);

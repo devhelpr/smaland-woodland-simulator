@@ -306,7 +306,7 @@ async function init() {
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
   const water = makeLake(uniforms, sunDirection, sun.color);
-  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color);
+  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color, forest.habitat);
   const terrain = makeTerrain(ground.material);
   const structures = makeStructures(bark,barkNormal);
   scene.add(terrain.group,forest.group,forestFloor.group,water.surface,structures.group);
@@ -414,7 +414,7 @@ async function init() {
       if (changed) return;
     }
     if (!changed || changed === 'trees') forest.treeDensity(config.trees / 100);
-    if (!changed || ['moss', 'plants'].includes(changed)) detailDirty = true;
+    if (!changed || ['moss', 'plants', 'trees'].includes(changed)) detailDirty = true;
     uniforms.moss.value = config.moss / 100;
     uniforms.wind.value = config.wind / 100;
     const autumn = preset === 'autumn';
