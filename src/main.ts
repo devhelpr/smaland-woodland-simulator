@@ -10,14 +10,12 @@ import { makeAssetEditor } from './asset-editor';
 import { makeAssetPreview } from './asset-preview';
 import { defaultAssets, type AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
-import './style.css';
 
 function element<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
 
 const icons: Record<string, string> = {
-  trees: '<path d="m8 3-5 8h3l-4 6h12l-4-6h3L8 3Zm0 14v4m8-3h6l-3.5-5h2L17 7l-2 3.5m3 7.5v3"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9.2a2.9 2.9 0 1 1 4.9 2.1c-1.4 1-2 1.2-2 2.6m0 3.2h.01"/>',
   maximize: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   minimize: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
@@ -49,6 +47,10 @@ const app = element('app');
 const canvas = element<HTMLCanvasElement>('forest');
 const intro = element('intro');
 const notice = element('notice');
+const loading = element('forest-loading');
+const loadingStage = element('loading-stage');
+const loadingPercent = element('loading-percent');
+const loadingProgress = element<HTMLProgressElement>('loading-progress');
 const walkButton = element<HTMLButtonElement>('walk');
 const lakeButton = element<HTMLButtonElement>('lake-view');
 const sunsetButton = element<HTMLButtonElement>('sunset-view');
@@ -240,6 +242,17 @@ document.addEventListener('fullscreenchange', () => {
   drawIcon(fullscreen, active ? 'minimize' : 'maximize');
 });
 
+function setLoadingProgress(value: number) {
+  loadingProgress.value = value;
+  loadingPercent.textContent = `${value}%`;
+}
+
+function waitForPaint() {
+  return new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 async function init() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -269,7 +282,10 @@ async function init() {
   sun.shadow.bias = -.00017;
   scene.add(skydome.dome, ambientLight, sun, sun.target);
 
-  const loader = new THREE.TextureLoader();
+  loadingStage.textContent = 'Materialen laden…';
+  const materials = new THREE.LoadingManager();
+  materials.onProgress = (_url, loaded, total) => setLoadingProgress(Math.round(60 * loaded / total));
+  const loader = new THREE.TextureLoader(materials);
   const asset = async (name: string, color: boolean, fallback: () => THREE.Texture) => {
     try {
       return configureTexture(await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`), color);
@@ -302,9 +318,15 @@ async function init() {
     asset('bark-normal', false, neutralNormal),
     asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
   ]);
+  loadingStage.textContent = 'Bomen en ondergroei opbouwen…';
+  setLoadingProgress(65);
+  await waitForPaint();
   const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 } };
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
+  loadingStage.textContent = 'Landschap opbouwen…';
+  setLoadingProgress(80);
+  await waitForPaint();
   const water = makeLake(uniforms, sunDirection, sun.color);
   const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color, forest.habitat);
   const terrain = makeTerrain(ground.material);
@@ -358,7 +380,7 @@ async function init() {
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');
-  let walking = false, locking = false, hasWalked = false, dragMode = false;
+  let walking = false, locking = false, hasWalked = false, dragMode = false, walkingWithPointerLock = false;
   let drag: { id: number; x: number; y: number } | null = null;
   let detailDistance = 39;
   let reflectionSize = 960;
@@ -369,7 +391,7 @@ async function init() {
   let previousShadowX = Infinity, previousShadowZ = Infinity;
   let previousBearing = -1;
   const keys = new Set<string>();
-  const isActive = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
+  const axis = (positive: string, negative: string) => Number(keys.has(positive)) - Number(keys.has(negative));
 
   function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number }) {
     player.x = viewpoint.x;
@@ -460,9 +482,9 @@ async function init() {
     intro.hidden = active;
     if (active) {
       hasWalked = true;
-      walkButton.blur();
       showAssets(false);
       showSettings(false);
+      canvas.focus({ preventScroll: true });
     } else {
       keys.clear();
       drag = null;
@@ -472,9 +494,11 @@ async function init() {
 
   function pause() {
     locking = false;
+    walkingWithPointerLock = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     walkButton.disabled = false;
     walkingState(false);
+    if (document.activeElement === canvas) walkButton.focus({ preventScroll: true });
   }
 
   function dragFallback() {
@@ -486,8 +510,12 @@ async function init() {
     message('Sleep met de muis om rond te kijken.');
   }
 
-  function start() {
+  function start(event: MouseEvent) {
     if (!worldReady || walking || locking) return;
+    if (event.detail === 0) {
+      walkingState(true);
+      return;
+    }
     if (coarse.matches || dragMode || !canvas.requestPointerLock) {
       if (!coarse.matches) dragMode = true;
       walkingState(true);
@@ -504,16 +532,16 @@ async function init() {
     }
   }
   walkButton.addEventListener('click', start);
-  lakeButton.addEventListener('click', () => {
+  lakeButton.addEventListener('click', event => {
     if (!worldReady || walking || locking) return;
     moveTo(lake.viewpoint);
-    start();
+    start(event);
   });
-  sunsetButton.addEventListener('click', () => {
+  sunsetButton.addEventListener('click', event => {
     if (!worldReady || walking || locking) return;
     const { x, z, azimuth } = sunsetOverlook;
     moveTo({ x, z, yaw: Math.atan2(-Math.sin(azimuth),-Math.cos(azimuth)), pitch: -.028 });
-    start();
+    start(event);
   });
   towersButton.addEventListener('click', () => {
     if (!worldReady || walking || locking) return;
@@ -524,7 +552,7 @@ async function init() {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = tower.name;
-    button.addEventListener('click', () => {
+    button.addEventListener('click', event => {
       towerDialog.close();
       towersButton.blur();
       if (!worldReady || walking || locking) return;
@@ -534,7 +562,7 @@ async function init() {
       const target = heightAt(tower.x, tower.z) + tower.height;
       const pitch = Math.atan2(target - heightAt(x, z) - 1.69, distance);
       moveTo({ x, z, yaw: tower.angle, pitch });
-      start();
+      start(event);
     });
     element('tower-destinations').append(button);
   }
@@ -543,10 +571,11 @@ async function init() {
     if (document.pointerLockElement === canvas) {
       dragMode = false;
       locking = false;
+      walkingWithPointerLock = true;
       lookAfter = performance.now() + 110;
       walkButton.disabled = false;
       walkingState(true);
-    } else if (walking && !dragMode && !coarse.matches) pause();
+    } else if (walkingWithPointerLock) pause();
   });
   document.addEventListener('pointerlockerror', dragFallback);
   element('help').addEventListener('click', () => {
@@ -554,30 +583,31 @@ async function init() {
     help.showModal();
   });
   window.addEventListener('blur', () => keys.clear());
+  canvas.addEventListener('blur', () => keys.clear());
   window.addEventListener('resize', resize);
   coarse.addEventListener('change', () => {
     if (walking) pause();
     app.classList.toggle('touch', coarse.matches);
   });
   app.classList.toggle('touch', coarse.matches);
-  const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+  const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
   window.addEventListener('keydown', event => {
     if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
-    if (!walking || help.open || /^(BUTTON|INPUT|SELECT)$/.test((event.target as HTMLElement)?.tagName)) return;
+    if (!walking || event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.code === 'KeyR') { spawn(); return; }
-    if (movement.has(event.code)) {
+    if (walkKeys.has(event.code)) {
       keys.add(event.code);
       event.preventDefault();
     }
   });
   window.addEventListener('keyup', e => keys.delete(e.code));
-  function look(dx: number, dy: number, sensitivity: number) {
-    yaw -= dx * sensitivity;
-    pitch = THREE.MathUtils.clamp(pitch - dy * sensitivity, -1.43, 1.43);
+  function look(yawChange: number, pitchChange: number) {
+    yaw -= yawChange;
+    pitch = THREE.MathUtils.clamp(pitch - pitchChange, -1.43, 1.43);
   }
   document.addEventListener('mousemove', e => {
     if (document.pointerLockElement === canvas && walking && performance.now() > lookAfter) {
-      look(e.movementX, e.movementY, .0022);
+      look(e.movementX * .0022, e.movementY * .0022);
     }
   });
   canvas.addEventListener('pointerdown', e => {
@@ -587,7 +617,7 @@ async function init() {
   });
   canvas.addEventListener('pointermove', e => {
     if (!drag || drag.id !== e.pointerId) return;
-    look(e.clientX - drag.x, e.clientY - drag.y, .0039);
+    look((e.clientX - drag.x) * .0039, (e.clientY - drag.y) * .0039);
     drag.x = e.clientX;
     drag.y = e.clientY;
   });
@@ -607,8 +637,11 @@ async function init() {
   }
 
   function updateCamera(delta: number) {
-    const forward = isActive('KeyW', 'ArrowUp') - isActive('KeyS', 'ArrowDown');
-    const side = isActive('KeyD', 'ArrowRight') - isActive('KeyA', 'ArrowLeft');
+    if (walking) {
+      look(axis('ArrowRight', 'ArrowLeft') * Math.PI / 2 * delta, axis('ArrowDown', 'ArrowUp') * 1.2 * delta);
+    }
+    const forward = axis('KeyW', 'KeyS');
+    const side = axis('KeyD', 'KeyA');
     const active = walking && Boolean(forward || side);
     let moved = false;
     if (active) {
@@ -650,9 +683,11 @@ async function init() {
 
   applyQuality();
   apply();
+  loadingStage.textContent = 'Eerste beeld renderen…';
+  setLoadingProgress(95);
+  await waitForPaint();
   let lastTime = performance.now();
-  let frames = 0;
-  renderer.setAnimationLoop(now => {
+  function renderFrame(now: number) {
     if (document.hidden) { lastTime = now; return; }
     const delta = Math.min((now - lastTime) / 1000, .05);
     lastTime = now;
@@ -677,15 +712,20 @@ async function init() {
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow();
     renderer.render(scene, camera);
     colorGrade.apply();
-    if (frames++ === 0) {
-      worldReady = true;
-      walkButton.disabled = false;
-      lakeButton.disabled = false;
-      sunsetButton.disabled = towersButton.disabled = false;
-      forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
-      notice.hidden = true;
-    }
-  });
+  }
+
+  renderFrame(performance.now());
+  setLoadingProgress(100);
+  await waitForPaint();
+  worldReady = true;
+  walkButton.disabled = false;
+  lakeButton.disabled = false;
+  sunsetButton.disabled = towersButton.disabled = false;
+  forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
+  app.inert = false;
+  app.removeAttribute('aria-busy');
+  loading.hidden = true;
+  renderer.setAnimationLoop(renderFrame);
 
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
@@ -710,5 +750,8 @@ async function init() {
 
 init().catch(error => {
   console.error(error);
-  message('Het bos kon niet starten. Open de simulator in een browser met WebGL 2.', false);
+  app.removeAttribute('aria-busy');
+  element('loading-title').textContent = 'Het bos kon niet starten';
+  loadingStage.textContent = 'Herlaad de pagina of open de simulator in een browser met WebGL 2.';
+  loadingProgress.hidden = loadingPercent.hidden = true;
 });

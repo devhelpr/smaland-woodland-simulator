@@ -21,6 +21,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .shade { pointer-events: none; background: linear-gradient(90deg, #13190bc0, #13190b13 57%, transparent), linear-gradient(0deg, #0b1009cb, transparent 29%, transparent 81%, #0b10098a); transition: opacity .3s; }
 .walking .shade, .editing .shade { opacity: .34; }
 .top { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 22px 29px; pointer-events: none; }
+.brand-symbol { position: absolute; }
 .brand, .tools { display: flex; align-items: center; gap: 12px; }
 .brand-mark { width: 43px; height: 43px; border: 1px solid #d5df9b59; border-radius: 10px; display: grid; place-items: center; background: #181f15be; color: var(--accent); }
 .brand-mark svg { width: 23px; height: 23px; }
@@ -84,6 +85,42 @@ kbd svg { width: 13px !important; height: 13px !important; }
 .orientation i svg { width: 15px; height: 15px; }
 #reticle { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #ffffe0c9; pointer-events: none; box-shadow: 0 0 3px #000; }
 #notice { position: absolute; z-index: 3; left: 50%; top: 18px; transform: translateX(-50%); border: 1px solid var(--rim); border-radius: 8px; background: #1c251cf2; max-width: 65vw; padding: 8px 12px; text-align: center; font-size: 14px; }
+#forest-loading {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #0b100ac9;
+}
+.loading-card {
+  width: min(100%, 360px);
+  padding: clamp(20px, 5vw, 28px);
+  border: 1px solid #d5df9b42;
+  border-radius: 14px;
+  background: #22291e;
+  box-shadow: 0 18px 60px #090f08ab;
+}
+.loading-card .brand { margin-bottom: 20px; }
+.loading-card h2 { margin: 0 0 14px; font-size: 21px; font-weight: 650; }
+.loading-details { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+#loading-stage { margin: 0; color: #d8dcd0; line-height: 1.45; }
+#loading-percent { color: var(--accent); font-variant-numeric: tabular-nums; }
+#loading-progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: #3b4535;
+}
+#loading-progress::-webkit-progress-bar { background: #3b4535; }
+#loading-progress::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
+#loading-progress::-moz-progress-bar { background: var(--accent); border-radius: 5px; }
 dialog { width: min(380px, 90vw); border: 1px solid #85916d61; border-radius: 14px; margin: auto; background: #22291e; box-shadow: 0 18px 60px #090f08ab; padding: 22px; color: #f4f3e8; }
 #tower-destinations { display: grid; gap: 7px; }
 #tower-destinations button {
@@ -113,8 +150,8 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
 .touch .orientation { margin-left: auto; }
 @media (max-width: 760px) {
   .top { padding: 14px; }
-  .brand { gap: 8px; }
-  .brand-mark { width: 37px; height: 37px; }
+  .top .brand { gap: 8px; }
+  .top .brand-mark { width: 37px; height: 37px; }
   #panel, #asset-panel { top: 65px; right: 14px; width: min(304px, calc(100% - 28px)); max-height: calc(100% - 116px); }
   #intro { left: 22px; bottom: 88px; width: min(470px, calc(100% - 44px)); }
   h1 { font-size: clamp(44px, 9vw, 68px); }
@@ -175,14 +212,14 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
 @media (max-width: 420px) {
   .tools .asset-toggle { gap: 4px; padding: 0 7px; }
   .tools .asset-toggle svg { width: 15px; }
-  .brand strong { font-size: 14px; }
-  .brand span { font-size: 10px; }
+  .top .brand strong { font-size: 14px; }
+  .top .brand span { font-size: 10px; }
   .tools .icon-button:not(.asset-toggle) { width: 34px; }
 }
 
 @media (max-width: 360px) {
   .tools { gap: 4px; }
-  .brand-mark, .tools .asset-toggle svg { display: none; }
+  .top .brand-mark, .tools .asset-toggle svg { display: none; }
 }
 
 #asset-isolate, .asset-stage-tools button, #asset-model-picker summary {

@@ -6,14 +6,21 @@
     <meta name="theme-color" content="#171b15">
     <meta name="description" content="Wandel door een procedureel bos in Småland en stel het landschap en het licht live af.">
     <title>Småland — Bossimulator</title>
+    <link rel="stylesheet" href="/src/style.css">
   </head>
   <body>
-    <main id="app">
-      <canvas id="forest" aria-label="Interactief driedimensionaal wandelbos"></canvas>
+    <svg class="brand-symbol" width="0" height="0" aria-hidden="true">
+      <symbol id="simulator-icon" viewBox="0 0 24 24">
+        <path d="m8 3-5 8h3l-4 6h12l-4-6h3L8 3Zm0 14v4m8-3h6l-3.5-5h2L17 7l-2 3.5m3 7.5v3"
+          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+    </svg>
+    <main id="app" aria-busy="true" inert>
+      <canvas id="forest" tabindex="-1" aria-label="Interactief driedimensionaal wandelbos"></canvas>
       <div class="shade" aria-hidden="true"></div>
       <header class="top">
         <div class="brand">
-          <div class="brand-mark" data-icon="trees" aria-hidden="true"></div>
+          <div class="brand-mark" aria-hidden="true"><svg><use href="#simulator-icon"></use></svg></div>
           <div><strong>SMÅLAND</strong><span>BOSSIMULATOR</span></div>
         </div>
         <div class="tools">
@@ -143,14 +150,14 @@
       <footer class="hud">
         <div class="controls-hint">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Lopen</span>
-          <span><kbd data-icon="mouse" aria-label="Muis"></kbd> Kijken</span>
+          <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><kbd data-icon="mouse" aria-label="Muis"></kbd> Kijken</span>
           <span><kbd>Shift</kbd> Rennen</span>
           <span><kbd>Esc</kbd> Pauze</span>
         </div>
         <div class="touch-hint">Sleep om rond te kijken</div>
         <div class="orientation" aria-label="Oriëntatie"><i id="heading" data-icon="compass" aria-hidden="true"></i><span id="bearing">N · 0°</span></div>
       </footer>
-      <div id="notice" role="status">Bos laden…</div>
+      <div id="notice" role="status" hidden></div>
       <dialog id="tower-dialog" aria-labelledby="tower-dialog-title">
         <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
         <h2 id="tower-dialog-title">Jachttorens</h2>
@@ -160,8 +167,8 @@
         <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
         <h2>Bediening</h2>
         <dl>
-          <dt>W A S D / pijltjes</dt><dd>Lopen</dd>
-          <dt>Muis / slepen</dt><dd>Rondkijken</dd>
+          <dt>W A S D</dt><dd>Vooruit, achteruit en opzij lopen</dd>
+          <dt>Pijltjestoetsen / muis / slepen</dt><dd>Rondkijken</dd>
           <dt>Shift</dt><dd>Rennen</dd>
           <dt>Esc</dt><dd>Pauzeren</dd>
           <dt>R</dt><dd>Terug naar het startpunt</dd>
@@ -169,6 +176,20 @@
         <p>Op een aanraakscherm gebruik je de pijltjes om te lopen. Sleep over het bos om rond te kijken.</p>
       </dialog>
     </main>
+    <div id="forest-loading">
+      <section class="loading-card" aria-labelledby="loading-title">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><svg><use href="#simulator-icon"></use></svg></div>
+          <div><strong>SMÅLAND</strong><span>BOSSIMULATOR</span></div>
+        </div>
+        <h2 id="loading-title">Bos laden</h2>
+        <div class="loading-details">
+          <p id="loading-stage" role="status">Simulator voorbereiden…</p>
+          <span id="loading-percent" aria-hidden="true">0%</span>
+        </div>
+        <progress id="loading-progress" max="100" value="0" aria-labelledby="loading-title"></progress>
+      </section>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

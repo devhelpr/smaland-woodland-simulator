@@ -13,7 +13,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 
 ## Bediening
 
-- Klik op **Begin de wandeling**. Loop met **WASD** of de **pijltjestoetsen** en kijk rond met de muis.
+- Kies **Begin de wandeling** met de muis of gebruik **Tab** en **Enter**. Loop met **WASD** en kijk rond met de **pijltjestoetsen** of de muis. Houd bijvoorbeeld **W** en **→** tegelijk ingedrukt om tijdens het lopen naar rechts te draaien.
 - Houd **Shift** ingedrukt om te rennen. Gebruik **Esc** om te pauzeren en **R** om terug te keren naar het startpunt.
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Bekijk zonsondergang** ga je naar de oostoever, met zicht op de zon boven het meer. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
