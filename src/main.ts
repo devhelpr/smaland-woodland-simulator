@@ -346,7 +346,8 @@ async function init() {
     forestFloor.setAssets(assets);
     water.setAssets(assets);
     structures.setAssets(assets);
-    if (plantDensityChanged) detailDirty = true;
+    if (plantDensityChanged || assets.spruceHeight !== appliedAssets.spruceHeight
+      || assets.pineHeight !== appliedAssets.pineHeight || assets.birchHeight !== appliedAssets.birchHeight) detailDirty = true;
     if (shadowChanged || shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
     appliedAssets = assets;
     assetPreview.refresh();
@@ -363,7 +364,7 @@ async function init() {
   let reflectionSize = 960;
   let detailDirty = true;
   applyAssets(assetEditor.values);
-  let previousDetailX = Infinity, previousDetailZ = Infinity;
+  const previousDetail = new THREE.Vector3(Infinity, Infinity, Infinity);
   let previousTerrainX = Infinity, previousTerrainZ = Infinity;
   let previousShadowX = Infinity, previousShadowZ = Infinity;
   let previousBearing = -1;
@@ -668,10 +669,9 @@ async function init() {
       previousTerrainX = player.x;
       previousTerrainZ = player.z;
     }
-    if (detailDirty || Math.hypot(previousDetailX - player.x, previousDetailZ - player.z) > 2.6) {
-      forest.detail(player.x, player.z, config.plants / 100, config.moss / 100, detailDistance);
-      previousDetailX = player.x;
-      previousDetailZ = player.z;
+    if (detailDirty || previousDetail.distanceToSquared(camera.position) > 2.6 ** 2) {
+      forest.detail(camera.position, config.plants / 100, config.moss / 100, detailDistance);
+      previousDetail.copy(camera.position);
       detailDirty = false;
     }
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow();
