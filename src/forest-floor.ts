@@ -85,12 +85,14 @@ function reedGeometry() {
       const t = ring / 4, reach = spread + bend * t * t * t;
       const blade = width * (1.0 - t * .92);
       const x = sideX * reach, z = sideZ * reach;
-      positions.push(x - blade * sideZ, rise*t, z + blade*sideX, x + blade*sideZ, rise*t, z - blade*sideX);
+      positions.push(x - blade * sideZ, rise*t, z + blade*sideX,
+        x + sideX * blade * .48, rise*t, z + sideZ * blade * .48,
+        x + blade*sideZ, rise*t, z - blade*sideX);
       color.copy(dark).lerp(tip, t*.84 + rng()*.14);
-      shades.push(color.r, color.g, color.b, color.r, color.g, color.b);
+      shades.push(color.r, color.g, color.b, color.r * 1.13, color.g * 1.13, color.b * 1.13, color.r, color.g, color.b);
       if (ring > 0) {
-        const a = start + ring * 2 - 2;
-        indices.push(a, a+2, a+1, a+1, a+2, a+3);
+        const a = start + ring * 3 - 3;
+        indices.push(a, a+3, a+1, a+1, a+3, a+4, a+1, a+4, a+2, a+2, a+4, a+5);
       }
     }
   }

@@ -38,7 +38,7 @@ Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer l
 
 ## Opbouw
 
-Three.js rendert het terrein en de vegetatie met WebGL 2. De bodemmateriaalshader mengt aarde, mos en steen op basis van helling, hoogteverschillen rond het pad en lokale kleurvariatie. Bomen, rotsen en planten gebruiken GPU-instancing. Ondergroei wordt per terreinzone getoond en uitgedund op afstand. De bomen aan de bosrand hebben vereenvoudigde geometrie.
+Three.js rendert het terrein en de vegetatie met WebGL 2. De bodemmateriaalshader mengt aarde, mos en steen op basis van helling, hoogteverschillen rond het pad en lokale kleurvariatie. Bomen, rotsen en planten gebruiken GPU-instancing. Dicht bij de camera hebben kronen en ondergroei gebogen bladeren, naalden met een doorsnede en afzonderlijke stengels. Op afstand gebruikt de simulator lichtere, getextureerde modellen. De losse assetpreview toont de detailmodellen.
 
 De boom- en plantmodellen zijn procedureel. De simulator gebruikt CC0-materiaalkaarten voor kleur, reliëf en ruwheid. [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01), [Pine Bark](https://polyhaven.com/a/pine_bark), [Rock 01](https://polyhaven.com/a/rock_01), [Moss 004](https://ambientcg.com/view?id=Moss004) en [Birch Tree Bark](https://www.texturecan.com/details/221/).
 
