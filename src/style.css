@@ -217,6 +217,8 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   top: calc(100% + 4px);
   left: 0;
   min-width: 100%;
+  max-height: min(52dvh, 300px);
+  overflow-y: auto;
   display: grid;
   gap: 4px;
   padding: 5px;
@@ -243,6 +245,7 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
 .isolating .hud, .isolating .asset-viewpoints { display: none; }
 @media (max-width: 760px) {
   #asset-stage { inset: 65px 14px calc(50% + 11px); }
+  #asset-stage:has(#asset-model-picker[open]) { z-index: 3; }
   .isolating #asset-panel { top: 50%; bottom: 10px; width: calc(100% - 28px); max-height: none; }
   .isolating #asset-panel .panel-title, .isolating #asset-panel .panel-footer { padding-block: 7px; }
   .asset-stage-hint { font-size: 11px; }

@@ -26,7 +26,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 
 Open **Assets** en kies een categorie. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
 
-Klik op **Los bekijken** om één model uit de actieve categorie te isoleren. Kies het model linksboven. Sleep of gebruik de pijltjestoetsen om te draaien. Zoom met scroll, pinch of de toetsen **+** en **−**. Gebruik **Blad tonen** om bij bomen tussen het takkenskelet en de volledige boom te wisselen.
+Klik op **Los bekijken** om één model uit de actieve categorie te isoleren. Kies het model linksboven. De vier berkenmodellen zijn ruwe berk, zachte berk, de ingesneden ‘Laciniata’ en Ermanberk. De berkeninstellingen gelden voor alle vier. Sleep of gebruik de pijltjestoetsen om te draaien. Zoom met scroll, pinch of de toetsen **+** en **−**. Gebruik **Blad tonen** om bij bomen tussen het takkenskelet en de volledige boom te wisselen.
 
 In **Takken** bepaal je waar de takkransen op de stam zitten, hoe diep de takken aanhechten en hoeveel de aanhechthoogte varieert. Elke volgende krans draait verder om de stam. Binnen een krans worden de takken gelijk verdeeld of op de ingestelde hoek gezet. Voeg desgewenst hoekvariatie toe. Zet **Natuurlijke helling per soort** op 0% om de helling vanuit de horizontaal rechtstreeks in graden te sturen. Buiging verandert de vorm naar de punt. Voor zijtakken kun je het aantal, de eerste aanhechting, lengte en beide hoeken aanpassen.
 
