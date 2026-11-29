@@ -25,6 +25,24 @@ export const noise = createNoise2D(randomFrom(1268));
 export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.sin(z * .117)
   + THREE.MathUtils.smoothstep(Math.abs(z), 45, 95) * (16 * Math.sin(z * .020) + 8 * Math.sin(z * .039));
 
+export const bridge = { x: pathX(50), z: 50, width: 2.35, length: 5.8, rise: .34 };
+const westLakeX = -27;
+const eastLakeX = 47;
+const riverBend = (x: number) => THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), 2.5, 8);
+const riverZ = (x: number) => {
+  const dx = x - bridge.x;
+  return bridge.z + riverBend(x) * (-6 * Math.sin(dx * .095) + 2 * Math.sin(dx * .22));
+};
+const riverHalfWidth = (x: number, side: number) => 1.65 + riverBend(x) * (
+  .42 * Math.sin(x * .27) + .24 * Math.sin(x * .61 + side * 1.35) + .11 * Math.sin(x * 1.23 - side * .8)
+);
+const smallLakes = [
+  { x: westLakeX, z: riverZ(westLakeX), radiusX: 8.2, radiusZ: 6.0 },
+  { x: eastLakeX, z: riverZ(eastLakeX), radiusX: 10.6, radiusZ: 7.2 },
+];
+export const riverBounds = { left: -61, right: 81, north: 24, south: 85 };
+const riverDepth = 1.35;
+
 type Point = readonly [number, number];
 const lineTo = (z: number): Point => [pathX(z), z];
 const tracks: Point[][] = [
@@ -62,40 +80,106 @@ const branchGLSL = segments.map(({x,z,dx,dz}) =>
   `distanceToTrail(p - vec2(${x.toFixed(5)},${z.toFixed(5)}),vec2(${dx.toFixed(5)},${dz.toFixed(5)}))`)
   .reduce((a,b) => `min(${a},${b})`);
 
-export function lakeRatio(x: number, z: number) {
-  const nx = (x - lake.x) / lake.radiusX, nz = (z - lake.z) / lake.radiusZ;
+function basinRatio(x: number, z: number, basin: typeof smallLakes[number]) {
+  const nx = (x - basin.x) / basin.radiusX, nz = (z - basin.z) / basin.radiusZ;
+  const radius = Math.hypot(nx, nz);
+  if (radius > 2.4) return radius;
   const angle = Math.atan2(nz, nx);
   const outline = 1 + Math.sin(angle * 3 + .4) * .097 + Math.sin(angle * 5 - 1.7) * .065
     + Math.sin(angle * 8 + .6) * .023 + Math.sin(angle * 13 - 1.1) * .024 + Math.sin(angle * 21 + 2.4) * .013;
-  return Math.hypot(nx, nz) / outline;
+  return radius / THREE.MathUtils.lerp(outline, 1, THREE.MathUtils.smoothstep(radius, 1.6, 2.4));
 }
 
-export const lakeRatioGLSL = `
-float lakeRatio(vec2 point) {
-  vec2 offset = (point - vec2(${lake.x.toFixed(1)}, ${lake.z.toFixed(1)})) / vec2(${lake.radiusX}, ${lake.radiusZ});
+export const lakeRatio = (x: number, z: number) => basinRatio(x, z, lake);
+
+function riverShore(x: number, z: number, inMeters = false) {
+  if (x < riverBounds.left || x > riverBounds.right || z < riverBounds.north || z > riverBounds.south) return Infinity;
+  let channel = Infinity;
+  if (x >= westLakeX && x <= eastLakeX) {
+    const centerOffset = z - riverZ(x);
+    const width = riverHalfWidth(x, Math.sign(centerOffset));
+    const offset = Math.abs(centerOffset);
+    channel = inMeters ? offset - width : offset / width;
+  }
+  const [west, east] = smallLakes;
+  const westRatio = basinRatio(x, z, west), eastRatio = basinRatio(x, z, east);
+  return inMeters
+    ? Math.min(channel, (westRatio - 1) * west.radiusZ, (eastRatio - 1) * east.radiusZ)
+    : Math.min(channel, westRatio, eastRatio);
+}
+
+export const waterRatio = (x: number, z: number) => Math.min(lakeRatio(x, z), riverShore(x, z));
+const basinGLSL = (basin: typeof smallLakes[number]) =>
+  `basinRatio(point, vec2(${basin.x.toFixed(6)}, ${basin.z.toFixed(6)}), vec2(${basin.radiusX.toFixed(1)}, ${basin.radiusZ.toFixed(1)}))`;
+
+export const waterGLSL = `
+float basinRatio(vec2 point, vec2 center, vec2 radii) {
+  vec2 offset = (point - center) / radii;
   float radius = length(offset);
-  if (radius > 1.75) return radius;
+  if (radius > 2.4) return radius;
   float angle = atan(offset.y, offset.x + 1e-6);
   float outline = 1.0 + sin(angle*3.0+.4)*.097 + sin(angle*5.0-1.7)*.065
     + sin(angle*8.0+.6)*.023 + sin(angle*13.0-1.1)*.024 + sin(angle*21.0+2.4)*.013;
-  return radius / outline;
+  return radius / mix(outline, 1.0, smoothstep(1.6, 2.4, radius));
+}
+float lakeRatio(vec2 point) {
+  return ${basinGLSL(lake)};
+}
+float riverRatio(vec2 point) {
+  if (point.x < ${riverBounds.left}.0 || point.x > ${riverBounds.right}.0 ||
+      point.y < ${riverBounds.north}.0 || point.y > ${riverBounds.south}.0) return 1000.0;
+  float channel = 1000.0;
+  if (point.x >= ${westLakeX}.0 && point.x <= ${eastLakeX}.0) {
+    float dx = point.x - ${bridge.x.toFixed(6)};
+    float bend = smoothstep(2.5, 8.0, abs(dx));
+    float center = ${bridge.z}.0 + bend * (-6.0 * sin(dx * .095) + 2.0 * sin(dx * .22));
+    float offset = point.y - center;
+    float side = sign(offset);
+    float width = 1.65 + bend * (.42 * sin(point.x * .27)
+      + .24 * sin(point.x * .61 + side * 1.35) + .11 * sin(point.x * 1.23 - side * .8));
+    channel = abs(offset) / width;
+  }
+  return min(channel, min(${basinGLSL(smallLakes[0])}, ${basinGLSL(smallLakes[1])}));
+}
+float waterDepth(vec2 point) {
+  float channel = max(0.0, 1.0 - riverRatio(point));
+  return max((1.0 - lakeRatio(point)) * ${lake.depth}, channel * (.24 + .76 * channel) * ${riverDepth});
 }
 `;
 export const moisture = (x: number, z: number) => noise(x * .044 + 18, z * .044 + 2) * .5 + .5;
-export const opening = (x: number, z: number) => 1 - THREE.MathUtils.smoothstep(lakeRatio(x, z), 1.04, 1.52);
+export const opening = (x: number, z: number) => 1 - THREE.MathUtils.smoothstep(waterRatio(x, z), 1.04, 1.52);
 
 export function heightAt(x: number, z: number) {
   const warp = noise(x * .031, z * .031) * 5;
   const broad = noise((x + warp) * .012, (z - warp) * .012) * 2.35;
   const rolling = noise(x * .063 + 8, z * .063) * .72;
   const micro = noise(x * .23, z * .23) * .23 + noise(x * .59, z * .59) * .048;
-  const edge = THREE.MathUtils.smoothstep(pathDistance(x, z), .6, 2.6);
+  const trailDistance = pathDistance(x, z);
+  const edge = THREE.MathUtils.smoothstep(trailDistance, .6, 2.6);
   let upland = noise(x*.018 + 6, z*.018 - 11) * 4.8 * THREE.MathUtils.smoothstep(Math.hypot(x,z), 56, 112);
   for (const [cx,cz,rise,rx,rz] of hills) {
     const slope = ((x - cx) / rx)**2 + ((z - cz) / rz)**2;
     if (slope < 5) upland += rise * Math.exp(-slope * 1.55) * (1 - THREE.MathUtils.smoothstep(slope, 3.8, 5));
   }
   const ground = broad + rolling + upland + micro * (.15 + edge * .85) - .13 * (1 - edge);
+  const bankDistance = riverShore(x, z, true);
+  if (bankDistance < 0) {
+    const channel = 1 - riverShore(x, z);
+    return lake.level - channel * (.24 + .76 * channel) * riverDepth;
+  }
+  if (bankDistance < 19) {
+    const approach = (1 - THREE.MathUtils.smoothstep(trailDistance, 1.05, 2.2))
+      * (1 - THREE.MathUtils.smoothstep(Math.abs(z - bridge.z), 3.4, 8))
+      * (1 - THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), 2.5, 4));
+    // Low ground blends out across a wider floodplain to keep the waterline from sitting on a narrow ridge.
+    const floodplain = 8 + 8 * THREE.MathUtils.smoothstep(lake.level - ground, 0, 1.5)
+      + noise(x * .09 + 2, z * .09) * 2.5;
+    const rise = THREE.MathUtils.clamp((ground - lake.level) / floodplain, .035, .25);
+    const naturalBank = THREE.MathUtils.lerp(lake.level + bankDistance * rise, ground,
+      THREE.MathUtils.smoothstep(bankDistance, .45, floodplain));
+    const trailBank = lake.level + .27 * THREE.MathUtils.smoothstep(bankDistance, 0, 1.08);
+    if (approach > 0 || bankDistance < floodplain) return THREE.MathUtils.lerp(naturalBank, trailBank, approach);
+  }
   if (Math.abs(x-lake.x) > lake.radiusX*1.73 || Math.abs(z-lake.z) > lake.radiusZ*1.73) return ground;
   const shore = lakeRatio(x, z);
   if (shore > 1.39) return ground;
@@ -154,7 +238,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform vec2 habitatUV;
         uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         ${surfaceNoiseGLSL}
-        ${lakeRatioGLSL}
+        ${waterGLSL}
         float distanceToTrail(vec2 local, vec2 dir) {
           vec2 delta = local - dir * clamp(dot(local,dir) / dot(dir,dir),0.0,1.0);
           return dot(delta,delta);
@@ -179,7 +263,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float edge = pathEdge + .49*(surfaceNoise(p*1.3)-.5);
         float dirt = 1.0 - smoothstep(.38, 1.29, edge + .28*damp + .22*surfaceNoise(p*5.3));
         float cover = smoothstep(.43, .75, mossPattern + (mossCover-.45)*.64) * (1.0-dirt*.98) * smoothstep(0.0, .25, mossCover);
-        float shore = lakeRatio(p) - 1.0;
+        float shore = min(lakeRatio(p), riverRatio(p)) - 1.0;
         float bankTexture = surfaceNoise(p*2.9)*.67 + surfaceNoise(p*7.3)*.33;
         float wetBank = 1.0 - smoothstep(-.015, .105, shore + .095*(bankTexture-.5));
         cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
@@ -231,7 +315,9 @@ export function makeTerrain(material: THREE.Material) {
 
   function createChunk(x: number, z: number) {
     const centerX = x + chunkSize / 2, centerZ = z + chunkSize / 2;
-    const fine = Math.hypot(centerX, centerZ + 10) < 66;
+    const nearRiver = x < riverBounds.right && x + chunkSize > riverBounds.left
+      && z < riverBounds.south && z + chunkSize > riverBounds.north;
+    const fine = Math.hypot(centerX, centerZ + 10) < 66 || nearRiver;
     const resolution = fine ? 48 : 24;
     const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, resolution, resolution);
     geometry.rotateX(-Math.PI / 2);

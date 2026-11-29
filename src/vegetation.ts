@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { branchGeometryKeys, defaultAssets, placementScaleLimits, type AssetSettings } from './assets';
 import { makeInstanceScale, previewInstance, refreshInstanceBounds } from './asset-scales';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
+import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, waterRatio, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
 import { erratics, sunsetOverlook, towers } from './landmarks';
 import { bakeCrownAtlas, makeCrownFoliage, solidPlantGeometry, type PlantKind } from './foliage-geometry';
 import { makeTreeWood, type Curve } from './tree-wood';
@@ -962,7 +962,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
 
   for (let i = 0; i < 740; i++) {
     const x = (stoneRng() - .5) * (CORE_SIZE - 2), z = (stoneRng() - .5) * (CORE_SIZE - 2);
-    if (pathDistance(x, z) < 1.67 || lakeRatio(x, z) < 1.014 || keepClear(x,z)) continue;
+    if (pathDistance(x, z) < 1.67 || waterRatio(x, z) < 1.014 || keepClear(x,z)) continue;
     const size = .075 + Math.pow(stoneRng(), 4.0) * 1.6;
     const entry = specimen(x, z, size, 0, 1.14 + stoneRng() * .67, stoneRng);
     rockSpecs.push(entry);
@@ -1019,7 +1019,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   function birchAt(x: number, z: number) {
     const seed = Math.imul(Math.floor(x * 4096), 407521) ^ Math.imul(Math.floor(z * 4096), 535361);
     const roll = randomFrom(seed)();
-    const wet = moisture(x, z) > .58 || lakeRatio(x, z) < 1.29;
+    const wet = moisture(x, z) > .58 || waterRatio(x, z) < 1.29;
     if (roll < (wet ? .48 : .20)) return treeKinds.indexOf('birchDowny');
     if (roll > .91) return treeKinds.indexOf('birchLaciniata');
     if (roll > .84 && !wet) return treeKinds.indexOf('birchErmanii');
@@ -1045,7 +1045,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     for (let x = -70; x < 71; x += 2.65) {
       const px = x + rng() * 2.35, pz = z + rng() * 2.35;
       const grove = noise(px * .038, pz * .039 + 8);
-      if (pathDistance(px, pz) < 1.75 || lakeRatio(px, pz) < 1.08 || keepClear(px,pz) || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
+      if (pathDistance(px, pz) < 1.75 || waterRatio(px, pz) < 1.08 || keepClear(px,pz) || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
         rng() > .64 + grove * .19 - opening(px, pz) * .55) continue;
       const kind = rng() < .095 + opening(px, pz) * .38 ? birchAt(px, pz) : rng() < .22 - grove * .12 ? 1 : 0;
       const young = rng() < .16;
@@ -1055,14 +1055,14 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     }
   }
   for (const [x, z, size, kind] of [[-.5, 18, 16, 0], [8.4, 17.5, 18, 0], [-.8, 4.9, 17, 1], [8.8, 8.5, 17, 2], [-6, 10.8, 17, 0], [13, 6.7, 16, 0], [6.2, 2.7, 10, 0], [7.3, 13, 3.7, 0]]) {
-    if (lakeRatio(x, z) > 1.1) placeTree(x, z, size, kind, .18);
+    if (waterRatio(x, z) > 1.1) placeTree(x, z, size, kind, .18);
   }
   const shoreBirches: BirchKind[] = ['birch', 'birchLaciniata', 'birchDowny', 'birchErmanii'];
   for (let i = 0; i < 19; i++) {
     const angle = -.93 + i * .143;
     const x = lake.x + Math.cos(angle) * (lake.radiusX + 3.2 + rng()*2.7);
     const z = lake.z + Math.sin(angle) * (lake.radiusZ + 3.6 + rng()*2.1);
-    if (lakeRatio(x, z) > 1.085 && pathDistance(x, z) > 1.7) {
+    if (waterRatio(x, z) > 1.085 && pathDistance(x, z) > 1.7) {
       placeTree(x, z, 9.3 + rng()*5.9, i % 6 === 0 ? 0 : treeKinds.indexOf(shoreBirches[i % shoreBirches.length]), .22);
     }
   }
@@ -1187,7 +1187,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
           const budget = lerp(1, .35, smoothstep(Math.max(Math.abs(x), Math.abs(z)), 42, 122));
           const verge = pathDistance(x, z);
           if (positionRoll > budget * smoothstep(verge, .91, 1.47)) continue;
-          const shore = lakeRatio(x, z);
+          const shore = waterRatio(x, z);
           if (shore < 1.016) continue;
 
           const { damp, shade, slope, moss } = habitat.sample(x, z);
@@ -1278,7 +1278,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       for (let x = minX; x < maxX; x += 3.35) {
         const px = x + local()*3.15, pz = z + local()*3.15;
         const grove = noise(px*.028,pz*.028+8);
-        if (px >= maxX || pz >= maxZ || pathDistance(px,pz) < 1.8 || keepClear(px,pz) || sunSightline(px,pz) || local() > .74+grove*.23) continue;
+        if (px >= maxX || pz >= maxZ || pathDistance(px,pz) < 1.8 || waterRatio(px,pz) < 1.08 || keepClear(px,pz) || sunSightline(px,pz) || local() > .74+grove*.23) continue;
         const variety = local(), kind = variety < .115 ? birchAt(px, pz) : variety < .29-grove*.10 ? 1 : 0;
         const size = local() < .18 ? 2+local()*5 : 9+local()*11+grove*1.8;
         const tree = make(px,pz,treeSize(kind, size),local(),.76+local()*.34);
@@ -1287,7 +1287,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     }
     for (let i = 0; i < 29; i++) {
       const x = minX + local()*(maxX-minX), z = minZ + local()*(maxZ-minZ);
-      if (pathDistance(x,z) < 1.5 || keepClear(x,z)) continue;
+      if (pathDistance(x,z) < 1.5 || waterRatio(x,z) < 1.014 || keepClear(x,z)) continue;
       const size = .08+local()**3*2.0;
       const stone = make(x,z,size,0,1.12+local()*.65);
       stones.push({ ...stone, y: heightAt(x, z) });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dock, towers } from './landmarks';
-import { heightAt, lake, lakeRatio, noise, randomFrom } from './terrain';
+import { bridge, heightAt, lake, noise, randomFrom, waterRatio } from './terrain';
 
 const stepLimit = .43;
 const deckWidth = .94;
@@ -214,11 +214,43 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     return { building, site, floor, ladderHeight, toLocal, base: building.position.y };
   });
 
+  const bridgeHeight = lake.level + bridge.rise;
+  const bridgeStart = bridge.z - bridge.length / 2;
+  const bridgeEnd = bridge.z + bridge.length / 2;
+  const footbridge = builder(group, towerWood);
+  const bridgeBoards = 25;
+  for (let i = 0; i < bridgeBoards; i++) {
+    const spacing = bridge.length / bridgeBoards;
+    const z = bridgeStart + (i + .5) * spacing;
+    footbridge.box(bridge.x, bridgeHeight - .045, z, bridge.width, .09, spacing - .008, pale);
+  }
+  for (const side of [-1, 1]) {
+    const x = bridge.x + side * (bridge.width / 2 - .08);
+    const railStart = bridgeStart + .40, railEnd = bridgeEnd - .40;
+    const railHeight = bridgeHeight + .84;
+    footbridge.box(x, bridgeHeight - .16, bridge.z, .17, .23, bridge.length);
+    for (const z of [railStart, bridge.z, railEnd]) {
+      const base = z === bridge.z ? bridgeHeight - .24 : heightAt(x, z) - .24;
+      footbridge.box(x, (base + railHeight) / 2, z, .14, railHeight - base, .14);
+    }
+    footbridge.box(x, railHeight, bridge.z, .13, .10, railEnd - railStart + .14, pale);
+    footbridge.box(x, bridgeHeight + .41, bridge.z, .09, .09, railEnd - railStart, pale);
+  }
+  footbridge.finish();
+
   function step(x: number,z: number,feet: number): number | null {
     const ground = heightAt(x,z);
     const onPier = x >= dock.x && x <= dock.x+dock.length && Math.abs(z-dock.z) <= dock.width*.50-.07;
     if (onPier && dockHeight(x) <= feet+stepLimit) return Math.max(ground,dockHeight(x));
-    if (lakeRatio(x,z) < 1.012) return null;
+    const bridgeOffset = Math.abs(x - bridge.x);
+    if (z >= bridgeStart && z <= bridgeEnd && bridgeOffset <= bridge.width / 2 + .04) {
+      const atRail = z >= bridgeStart + .33 && z <= bridgeEnd - .33 && bridgeOffset > bridge.width / 2 - .18;
+      if (atRail) return null;
+      if (bridgeOffset < bridge.width / 2 - .10 && bridgeHeight <= feet + stepLimit) {
+        return Math.max(ground, bridgeHeight);
+      }
+    }
+    if (waterRatio(x,z) < 1.012) return null;
     for (const tower of views) {
       if (Math.hypot(x-tower.site.x, z-tower.site.z) > ladderEnd + 1) continue;
       const p = tower.toLocal(x, z);

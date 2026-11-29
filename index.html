@@ -147,6 +147,25 @@
         <button id="stop-touch" type="button" class="icon-button" aria-label="Wandeling pauzeren" data-icon="pause"></button>
       </div>
 
+      <aside class="minimap" aria-label="Minikaart">
+        <div class="minimap-heading">
+          <span>Minikaart</span>
+          <button id="minimap-toggle" type="button" aria-pressed="false" title="Wissel kaartweergave (M)">Overzicht</button>
+        </div>
+        <div class="minimap-view">
+          <canvas id="minimap" width="400" height="400" role="img" aria-label="Noordgerichte terreinplattegrond. De pijl toont je positie en kijkrichting."></canvas>
+          <span class="minimap-north" aria-hidden="true">N</span>
+        </div>
+        <ul class="minimap-legend" aria-label="Kaartlegenda">
+          <li><span class="map-water" aria-hidden="true"></span>Water</li>
+          <li><span class="map-trail" aria-hidden="true"></span>Pad</li>
+          <li><span aria-hidden="true">◆</span>Zwerfkei</li>
+          <li><span aria-hidden="true">■</span>Steiger</li>
+          <li><span aria-hidden="true">▥</span>Brug</li>
+          <li><span aria-hidden="true">▲</span>Jachttoren</li>
+        </ul>
+      </aside>
+
       <footer class="hud">
         <div class="controls-hint">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Lopen</span>
@@ -171,6 +190,7 @@
           <dt>Pijltjestoetsen / muis / slepen</dt><dd>Rondkijken</dd>
           <dt>Shift</dt><dd>Rennen</dd>
           <dt>Esc</dt><dd>Pauzeren</dd>
+          <dt>M</dt><dd>Wisselen tussen minikaart en overzicht</dd>
           <dt>R</dt><dd>Terug naar het startpunt</dd>
         </dl>
         <p>Op een aanraakscherm gebruik je de pijltjes om te lopen. Sleep over het bos om rond te kijken.</p>

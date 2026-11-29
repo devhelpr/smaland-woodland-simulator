@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, lakeRatio, moisture, noise, WORLD_SIZE } from './terrain';
+import { heightAt, moisture, noise, waterRatio, WORLD_SIZE } from './terrain';
 
 const halfWorld = WORLD_SIZE / 2;
 const spacing = 1.5;
@@ -40,7 +40,7 @@ export function makeHabitat(crowns: readonly Crown[]) {
       const top = heights[indexAt(x, Math.max(0, z - 1))], bottom = heights[indexAt(x, Math.min(size - 1, z + 1))];
       const slope = smoothstep(Math.hypot(right - left, bottom - top) / (2 * spacing), .08, .78);
       const hollow = smoothstep((left + right + top + bottom) * .25 - heights[index], -.15, .19);
-      const shore = lakeRatio(worldX, worldZ);
+      const shore = waterRatio(worldX, worldZ);
       const bank = 1 - smoothstep(shore, 1.035, 1.28);
       const damp = clamp(.12 + moisture(worldX, worldZ) * .62 + hollow * .16 + bank * .28 - slope * .16, 0, 1);
       const shade = canopy[index];

@@ -10,6 +10,7 @@ import { makeAssetEditor } from './asset-editor';
 import { makeAssetPreview } from './asset-preview';
 import { defaultAssets, type AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
+import { makeMinimap } from './minimap';
 
 function element<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -327,7 +328,9 @@ async function init() {
   loadingStage.textContent = 'Landschap opbouwen…';
   setLoadingProgress(80);
   await waitForPaint();
-  const water = makeLake(uniforms, sunDirection, sun.color);
+  const water = makeLake(uniforms, sunDirection, sun.color, true);
+  const mapToggle = element<HTMLButtonElement>('minimap-toggle');
+  const minimap = makeMinimap(element<HTMLCanvasElement>('minimap'), mapToggle, forest.habitat);
   const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color, forest.habitat);
   const terrain = makeTerrain(ground.material);
   const structures = makeStructures(bark,barkNormal);
@@ -381,6 +384,9 @@ async function init() {
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');
   let walking = false, locking = false, hasWalked = false, dragMode = false, walkingWithPointerLock = false;
+  mapToggle.addEventListener('click', () => {
+    if (walking) canvas.focus({ preventScroll: true });
+  });
   let drag: { id: number; x: number; y: number } | null = null;
   let detailDistance = 39;
   let reflectionSize = 960;
@@ -594,6 +600,7 @@ async function init() {
   window.addEventListener('keydown', event => {
     if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
     if (!walking || event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.code === 'KeyM' && !event.repeat) { minimap.toggleView(); return; }
     if (event.code === 'KeyR') { spawn(); return; }
     if (walkKeys.has(event.code)) {
       keys.add(event.code);
@@ -673,6 +680,7 @@ async function init() {
     const eye = player.feet + 1.69 + bob;
     camera.position.set(player.x, THREE.MathUtils.damp(camera.position.y, eye, 13, delta), player.z);
     camera.rotation.set(pitch, yaw, 0);
+    minimap.update(player.x, player.z, yaw);
     const bearing = (Math.round(-THREE.MathUtils.radToDeg(yaw)) % 360 + 360) % 360;
     if (bearing !== previousBearing) {
       previousBearing = bearing;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { defaultAssets, type AssetSettings } from './assets';
 import { makeInstanceScale, previewInstance } from './asset-scales';
-import { heightAt, lake, lakeRatio, moisture, noise, pathDistance, pathX, randomFrom, WORLD_SIZE } from './terrain';
+import { heightAt, lake, moisture, noise, pathDistance, pathX, randomFrom, riverBounds, waterRatio, WORLD_SIZE } from './terrain';
 
 type Detail = { x: number; z: number; size: number; angle: number; tone: THREE.Color; rank: number };
 
@@ -117,7 +117,7 @@ export function makeForestFloor() {
     for (let i = 0; i < count; i++) {
       const angle = rng() * Math.PI * 2, radius = Math.sqrt(rng()) * .69;
       const x = cx + Math.cos(angle) * radius, z = cz + Math.sin(angle) * radius * .72;
-      if (lakeRatio(x, z) < 1.049 || pathDistance(x, z) < .92) continue;
+      if (waterRatio(x, z) < 1.049 || pathDistance(x, z) < .92) continue;
       const size = .046 + rng() * .082;
       mushrooms[variant].push(makeDetail(x, z, size, pale.clone().lerp(tan, rng() * .56), rank));
     }
@@ -128,7 +128,7 @@ export function makeForestFloor() {
   mushroomCluster(lake.viewpoint.x - .20, lake.viewpoint.z - 1.65, 8, .10);
   for (let i = 0; i < 195; i++) {
     const x = (rng() - .5) * 132, z = (rng() - .5) * 132;
-    if (moisture(x, z) < .39 || lakeRatio(x, z) < 1.09 || pathDistance(x, z) < 1.28) continue;
+    if (moisture(x, z) < .39 || waterRatio(x, z) < 1.09 || pathDistance(x, z) < 1.28) continue;
     mushroomCluster(x, z, 3 + Math.floor(rng() * 9), rng());
   }
   const capMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
@@ -145,13 +145,21 @@ export function makeForestFloor() {
     const angle = rng() * Math.PI * 2, radial = .90 + rng() * .32;
     const x = lake.x + Math.cos(angle) * lake.radiusX * radial;
     const z = lake.z + Math.sin(angle) * lake.radiusZ * radial;
-    const shore = lakeRatio(x, z);
+    const shore = waterRatio(x, z);
     if (shore < .955 || shore > 1.099 || noise(x * .43, z * .43 + 8) < .02 ||
       pathDistance(x, z) < .81) continue;
     const nearView = Math.hypot(x - lake.viewpoint.x, z - lake.viewpoint.z) < 4.0;
     const tall = !nearView && shore < 1.056;
     const size = tall ? .27 + rng() * .73 : .11 + rng() * .27;
     reeds.push(makeDetail(x, z, size, straw.clone().lerp(dry, rng())));
+  }
+  const riverReeds = randomFrom(3892);
+  for (let i = 0; i < 3600; i++) {
+    const x = riverBounds.left + riverReeds() * (riverBounds.right - riverBounds.left);
+    const z = riverBounds.north + riverReeds() * (riverBounds.south - riverBounds.north);
+    const shore = waterRatio(x, z);
+    if (shore < .94 || shore > 1.15 || pathDistance(x, z) < 1.5 || noise(x * .51, z * .51) < -.12) continue;
+    reeds.push(makeDetail(x, z, .26 + riverReeds() * .61, straw.clone().lerp(dry, riverReeds())));
   }
   const reedMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: .95 });
   const reedMesh = scatter(reedGeometry(), reedMaterial, reeds);
@@ -162,7 +170,7 @@ export function makeForestFloor() {
   for (let i = 0; i < 1950; i++) {
     const z = (rng() - .5) * 115;
     const x = i < 700 ? pathX(z) + (rng() - .5) * 8 : lake.x + (rng() - .5) * 68;
-    if (lakeRatio(x, z) < 1.01 || Math.abs(x) > WORLD_SIZE / 2 - 1 || noise(x * .105, z * .105) < -.34) continue;
+    if (waterRatio(x, z) < 1.01 || Math.abs(x) > WORLD_SIZE / 2 - 1 || noise(x * .105, z * .105) < -.34) continue;
     litter.push(makeDetail(x, z, .045 + rng() * .080, autumnColors[Math.floor(rng()*autumnColors.length)]));
   }
   const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .9 });

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { lake, lakeRatioGLSL, surfaceNoiseGLSL, type MaterialSettings } from './terrain';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lake, riverBounds, surfaceNoiseGLSL, waterGLSL, type MaterialSettings } from './terrain';
 
 const waterShader = {
   name: 'ForestLake',
@@ -38,12 +39,12 @@ const waterShader = {
     varying vec4 vReflection;
     varying vec3 vLakePosition;
     #include <fog_pars_fragment>
-    ${lakeRatioGLSL}
+    ${waterGLSL}
     ${surfaceNoiseGLSL}
 
     void main() {
       vec2 p = vLakePosition.xz;
-      float depth = (1.0 - lakeRatio(p)) * ${lake.depth};
+      float depth = waterDepth(p);
       if (depth <= 0.0) discard;
       float deepWater = smoothstep(.10, .75, depth);
       vec3 viewDirection = normalize(cameraPosition - vLakePosition);
@@ -87,8 +88,19 @@ const waterShader = {
   `,
 };
 
-export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3, sunTint: THREE.Color) {
-  const surface = new Reflector(new THREE.PlaneGeometry(lake.radiusX * 2.42, lake.radiusZ * 2.42), {
+export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3, sunTint: THREE.Color, includeRiver = false) {
+  const lakePlane = new THREE.PlaneGeometry(lake.radiusX * 2.42, lake.radiusZ * 2.42);
+  let geometry: THREE.BufferGeometry = lakePlane;
+  if (includeRiver) {
+    // Coplanar water shares a single reflection pass.
+    const { left, right, north, south } = riverBounds;
+    const riverPlane = new THREE.PlaneGeometry(right - left, south - north)
+      .translate((right + left) * .5 - lake.x, lake.z - (north + south) * .5, 0);
+    geometry = mergeGeometries([lakePlane, riverPlane])!;
+    lakePlane.dispose();
+    riverPlane.dispose();
+  }
+  const surface = new Reflector(geometry, {
     shader: waterShader,
     color: 0x142526,
     textureWidth: 704,
