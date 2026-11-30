@@ -18,6 +18,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Bekijk zonsondergang** ga je naar de oostoever, met zicht op de zon boven het meer. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
 - Onder **Zon & lucht** dimt **Direct zonlicht** het licht op het landschap. **Zonnegloed** regelt de helderheid van de zon en haar halo. Met **Donkerte bovenlucht** wordt de lucht sneller donkerder boven de horizon. **Oranje horizon** regelt de sterkte van de warme band bij de horizon.
+- **Luchtwaas (turbiditeit)** regelt hoe sterk de atmosfeer zonlicht verstrooit en verzwakt. Een lage stand geeft heldere lucht. Het effect op de kleur van zonlicht is het sterkst als de zon laag staat.
 - **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
 - Aan de westelijke oever ligt een beloopbare houten steiger. Vier open houten jachttorens staan in de berm of tussen de bomen. Loop recht op de houten ladder af om naar het platform te klimmen. Kies **Naar de jachttorens** op het titelscherm om direct bij een van de vier ladders te beginnen.
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
@@ -49,6 +50,8 @@ Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer l
 ## Opbouw
 
 Three.js rendert het terrein en de vegetatie met WebGL 2. De bodemmateriaalshader mengt aangestampte aarde, naaldstrooisel, mos en steen op basis van afstand tot het pad, helling en bodemvocht. Langs de paden liggen kleine, in het terrein verzonken steentjes. Bomen, rotsen en planten gebruiken GPU-instancing. Dicht bij de camera hebben kronen en ondergroei gebogen bladeren, naalden met een doorsnede en afzonderlijke stengels. Op afstand gebruikt de simulator lichtere, getextureerde modellen. De losse assetpreview toont de detailmodellen.
+
+De zon en heldere lucht gebruiken het Hošek–Wilkie-model, zoals toegepast in Zhangs onderzoek naar zonsopkomst en zonsondergang. De RGB-luchtcoëfficiënten en de tabel voor direct zonlicht komen uit versie 1.4a van het model. De zonneschijf wordt bij de horizon afgeplat met de standaardatmosfeerbenadering van Bennett. [Zhang (2015)](https://userpages.cs.umbc.edu/olano/papers/theses/Zhang2015.pdf) · [Hošek–Wilkie, model en broncode](https://cgg.mff.cuni.cz/projects/SkylightModelling/) · [Wyman, Sloan en Shirley, kleurconversie](https://jcgt.org/published/0002/02/01/) · [BSD-licentie](public/licenses/hosek-wilkie.txt).
 
 De boom- en plantmodellen zijn procedureel. De simulator gebruikt CC0-materiaalkaarten voor kleur, reliëf en ruwheid. [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01), [Pine Bark](https://polyhaven.com/a/pine_bark), [Rock 01](https://polyhaven.com/a/rock_01), [Moss 004](https://ambientcg.com/view?id=Moss004) en [Birch Tree Bark](https://www.texturecan.com/details/221/).
 

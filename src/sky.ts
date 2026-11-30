@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { surfaceNoiseGLSL } from './terrain';
+import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
 
 export interface SkyPalette {
-  horizon: string;
-  zenith: string;
-  glow: string;
   cloudLight: string;
   cloudShadow: string;
 }
@@ -27,9 +25,10 @@ export function makeSky(sunDirection: THREE.Vector3) {
     horizonWarmth: { value: .4 },
     cloudCover: { value: .4 },
     cloudOffset: { value: new THREE.Vector2() },
-    horizon: { value: new THREE.Color() },
-    zenith: { value: new THREE.Color() },
-    glow: { value: new THREE.Color() },
+    skyCoefficients: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) },
+    solarRadiance: { value: new THREE.Color() },
+    solarDisk: { value: new THREE.Vector2() },
+    directLight: { value: 0 },
     cloudLight: { value: new THREE.Color() },
     cloudShadow: { value: new THREE.Color() },
   };
@@ -49,11 +48,11 @@ export function makeSky(sunDirection: THREE.Vector3) {
     fragmentShader: /* glsl */ `
       varying vec3 skyDirection;
       uniform vec3 sunDirection;
-      uniform float sunGlow, upperDarkness, horizonWarmth, cloudCover;
-      uniform vec2 cloudOffset;
+      uniform float sunGlow, upperDarkness, horizonWarmth, cloudCover, directLight;
+      uniform vec2 cloudOffset, solarDisk;
       uniform float cloudScale, cloudFeather, cloudVariant;
       uniform vec3 cloudTint;
-      uniform vec3 horizon, zenith, glow, cloudLight, cloudShadow;
+      uniform vec3 skyCoefficients[10], solarRadiance, cloudLight, cloudShadow;
       ${surfaceNoiseGLSL}
 
       float cloudNoise(vec2 p) {
@@ -77,35 +76,44 @@ export function makeSky(sunDirection: THREE.Vector3) {
         return cloudNoise(p) + (surfaceNoise(p*4.9)-.5)*.061;
       }
 
+      vec3 skyRadiance(float height, float sunAlignment) {
+        float gamma = acos(sunAlignment);
+        float rayleigh = sunAlignment * sunAlignment;
+        vec3 asymmetry = skyCoefficients[8];
+        vec3 mie = (1.0 + rayleigh) /
+          pow(max(vec3(.0001), 1.0 + asymmetry*asymmetry - 2.0*asymmetry*sunAlignment), vec3(1.5));
+        vec3 horizon = 1.0 + skyCoefficients[0] * exp(skyCoefficients[1] / (height + .01));
+        vec3 scattering = skyCoefficients[2] + skyCoefficients[3] * exp(skyCoefficients[4] * gamma)
+          + skyCoefficients[5] * rayleigh + skyCoefficients[6] * mie + skyCoefficients[7] * sqrt(height);
+        return max(vec3(0.0), horizon * scattering * skyCoefficients[9]);
+      }
+
       void main() {
         vec3 ray = normalize(skyDirection);
         float height = max(ray.y, 0.0);
-        float sunAlignment = clamp(dot(ray, sunDirection), 0.0, 1.0);
+        float sunAlignment = clamp(dot(ray, sunDirection), -1.0, 1.0);
         float dusk = 1.0 - smoothstep(.055, .42, sunDirection.y);
         float light = pow(sunGlow, .8);
-        float towardSun = pow(sunAlignment, 4.0);
-        float falloff = mix(2.4, 10.0, upperDarkness);
-        float skyHeight = (1.0 - exp(-height * falloff)) / (1.0 - exp(-falloff));
-        vec3 upperSky = zenith * mix(1.08, .30, upperDarkness);
-        vec3 horizonColor = horizon * mix(vec3(1.0), vec3(.77,.87,1.04), dusk * (1.0-towardSun));
-        vec3 orange = vec3(.86, .233, .046);
-        float warmBand = horizonWarmth * exp(-height * 8.5) * mix(.65, 1.0, dusk) * (.58 + .42*towardSun);
-        vec3 skyColor = mix(horizonColor, upperSky, skyHeight);
-        skyColor = mix(skyColor, orange, warmBand);
-        skyColor *= mix(1.0, .64, smoothstep(0.0, .68, max(-ray.y, 0.0)));
+        float towardSun = max(sunAlignment, 0.0);
+        float warmBand = horizonWarmth * exp(-height * 7.5) * mix(.48, 1.0, dusk) * (.42 + .58*towardSun);
+        vec3 horizonTint = mix(vec3(1.0), vec3(1.06, .69, .38), warmBand);
+        vec3 skyColor = skyRadiance(height, sunAlignment) * .038;
+        // Fit the wide radiance range into the forest exposure while preserving chromaticity.
+        skyColor /= 1.0 + dot(skyColor, vec3(.2126, .7152, .0722)) * .90;
+        skyColor *= horizonTint * (1.0 - upperDarkness * .62 * smoothstep(.04, .70, height));
+        skyColor *= mix(1.0, .42, smoothstep(0.0, .68, max(-ray.y, 0.0)));
 
-        // Low-angle light adds a warm band and falls off toward the cooler upper sky.
-        float horizonGlow = exp(-height*6.8);
-        float sunsetBand = exp(-abs(height-sunDirection.y*.59)*9.6);
-        vec3 sunlight = mix(glow, glow*vec3(1.0,.86,.54), dusk*.58);
-        float sunHaze = pow(sunAlignment, 9.0) * (.24 + .76*horizonGlow);
-        skyColor += sunlight * light * (dusk * sunsetBand * (.05 + .32*towardSun)
-          + sunHaze * (.27 + .34*dusk) + pow(sunAlignment, 360.0)*.65);
-
-        float solarDistance = sqrt(max(0.0, 2.0*(1.0-sunAlignment)));
-        float radius = mix(.0067,.0115,dusk);
-        float edge = clamp(fwidth(solarDistance)*.77, .00045, .002);
-        float disk = (1.0 - smoothstep(radius-edge, radius+edge, solarDistance)) * smoothstep(.0,.015,height);
+        vec2 sunBearing = normalize(sunDirection.xz) * cos(solarDisk.x);
+        vec3 apparentSun = vec3(sunBearing.x, sin(solarDisk.x), sunBearing.y);
+        vec3 delta = ray - apparentSun;
+        delta.y /= solarDisk.y;
+        float solarDistance = length(delta);
+        float radius = ${solarRadius.toFixed(8)};
+        float edge = clamp(fwidth(solarDistance)*.7, .0001, .003);
+        float disk = (1.0 - smoothstep(radius-edge, radius+edge, solarDistance)) * step(0.0, ray.y);
+        float limb = sqrt(max(0.0, 1.0 - pow(solarDistance / radius, 2.0)));
+        float halo = pow(max(dot(ray, apparentSun), 0.0), 480.0);
+        skyColor += solarRadiance * light * halo * .16;
         float transmission = 1.0;
 
         if (height > .012 && cloudCover > 0.0) {
@@ -122,13 +130,13 @@ export function makeSky(sunDirection: THREE.Vector3) {
           float shadow = cloudDensity(p + cloudCoordinates(lightRay) - skyPoint);
           float edgeLight = clamp(.55 + (density - shadow) * 6.4, .0, 1.0);
           float thickness = smoothstep(cutoff-.012, cutoff + .19, density);
-          vec3 ambientCloud = mix(cloudShadow, cloudShadow*.84, dusk) * cloudTint;
-          vec3 litCloud = mix(cloudLight, cloudLight*vec3(1.10,.94,.76), dusk*light) * cloudTint;
-          float irradiance = edgeLight * (1.0 - mix(.49,.70,dusk)*thickness) * (.42 + .58*light);
+          vec3 ambientCloud = cloudShadow * mix(.43, .81, 1.0-dusk) * cloudTint;
+          vec3 litCloud = cloudLight * cloudTint * (.33 + solarRadiance * directLight * 1.22);
+          float irradiance = edgeLight * (1.0 - mix(.40,.57,dusk)*thickness);
           vec3 cloudColor = mix(ambientCloud, litCloud, irradiance);
-          cloudColor = mix(cloudColor, orange, warmBand * .28);
+          cloudColor *= mix(vec3(1.0), horizonTint, .46);
           float rim = (1.0-thickness)*(1.0-thickness) * (.26 + .74*edgeLight);
-          cloudColor += sunlight * light * (sunHaze*.69 + dusk*towardSun*.38) * rim;
+          cloudColor += solarRadiance * directLight * (.38*halo + .19*dusk*pow(towardSun, 6.0)) * rim;
           cloudColor = mix(skyColor, cloudColor, smoothstep(.012,mix(.23,.16,dusk),height));
           float cloudOpacity = cloud * horizonFade;
           skyColor = mix(skyColor, cloudColor, cloudOpacity);
@@ -139,8 +147,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
           skyColor = mix(skyColor, mix(ambientCloud,litCloud,.78), wisps * horizonFade * min(.19, cloudCover));
         }
 
-        vec3 solarColor = mix(vec3(1.0,.96,.85), vec3(1.0,.63,.25), dusk);
-        skyColor += solarColor * disk * light * transmission * 5.0;
+        skyColor += solarRadiance * disk * light * transmission * mix(4.0, 8.0, limb);
         gl_FragColor = vec4(skyColor, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -154,6 +161,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
 
   return {
     dome,
+    solarRadiance: uniforms.solarRadiance.value,
     setAssets(assets: AssetSettings) {
       cloudDrift = assets.cloudDrift / 100;
       uniforms.cloudScale.value = 100 / assets.cloudSize;
@@ -161,14 +169,18 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudVariant.value = assets.cloudVariation;
       uniforms.cloudTint.value.set(assets.cloudTint);
     },
-    setAtmosphere(palette: SkyPalette, cloudCover: number, tuning: SkyTuning) {
+    setAtmosphere(palette: SkyPalette, cloudCover: number, tuning: SkyTuning, elevation: number, turbidity: number, directLight: number) {
+      calculateSkyCoefficients(uniforms.skyCoefficients.value, elevation, turbidity);
+      sampleSolarRadiance(uniforms.solarRadiance.value, elevation, turbidity);
+      const radius = THREE.MathUtils.radToDeg(solarRadius);
+      const upper = apparentSolarElevation(elevation + radius);
+      const lower = apparentSolarElevation(elevation - radius);
+      uniforms.solarDisk.value.set(THREE.MathUtils.degToRad((upper + lower) * .5), (upper - lower) / (2 * radius));
+      uniforms.directLight.value = directLight;
       uniforms.cloudCover.value = cloudCover;
       uniforms.sunGlow.value = tuning.sunGlow;
       uniforms.upperDarkness.value = tuning.upperDarkness;
       uniforms.horizonWarmth.value = tuning.horizonWarmth;
-      uniforms.horizon.value.set(palette.horizon);
-      uniforms.zenith.value.set(palette.zenith);
-      uniforms.glow.value.set(palette.glow);
       uniforms.cloudLight.value.set(palette.cloudLight);
       uniforms.cloudShadow.value.set(palette.cloudShadow);
     },

@@ -87,40 +87,39 @@ type Quality = 'low' | 'balanced' | 'high';
 type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn';
 type ColorFilter = { saturation: number; vibrance: number };
 interface WeatherPreset {
-  settings: SkyTuning & { sun: number; light: number; fog: number; clouds: number; wind: number };
+  settings: SkyTuning & { sun: number; light: number; turbidity: number; fog: number; clouds: number; wind: number };
   colorFilter?: ColorFilter;
   azimuth: number;
   mist: string;
-  sunlight: string;
   ambient: number;
   palette: SkyPalette;
 }
 const weather: Record<Preset, WeatherPreset> = {
   morning: {
-    settings: { sun: 29, light: 57, sunGlow: 49, upperDarkness: 60, horizonWarmth: 38, fog: 35, clouds: 51, wind: 26 },
-    azimuth: 2.61, mist: '#abb8a7', sunlight: '#ffdba6', ambient: 1.49,
-    palette: { horizon: '#c6ceba', zenith: '#669ac4', glow: '#ffd29c', cloudLight: '#eae8dd', cloudShadow: '#8298ad' },
+    settings: { sun: 29, light: 57, sunGlow: 49, upperDarkness: 60, horizonWarmth: 38, turbidity: 3, fog: 35, clouds: 51, wind: 26 },
+    azimuth: 2.61, mist: '#abb8a7', ambient: 1.49,
+    palette: { cloudLight: '#eae8dd', cloudShadow: '#8298ad' },
   },
   day: {
-    settings: { sun: 62, light: 75, sunGlow: 60, upperDarkness: 48, horizonWarmth: 12, fog: 15, clouds: 40, wind: 34 },
-    azimuth: 2.61, mist: '#c6d1bd', sunlight: '#fff2c9', ambient: 1.49,
-    palette: { horizon: '#cfdbd6', zenith: '#3979bd', glow: '#fff3d6', cloudLight: '#fffcf4', cloudShadow: '#90a0b5' },
+    settings: { sun: 62, light: 75, sunGlow: 60, upperDarkness: 48, horizonWarmth: 12, turbidity: 2, fog: 15, clouds: 40, wind: 34 },
+    azimuth: 2.61, mist: '#c6d1bd', ambient: 1.49,
+    palette: { cloudLight: '#fffcf4', cloudShadow: '#90a0b5' },
   },
   goldenHour: {
-    settings: { sun: 9, light: 64, sunGlow: 55, upperDarkness: 68, horizonWarmth: 76, fog: 16, clouds: 49, wind: 19 },
-    azimuth: sunsetOverlook.azimuth, mist: '#d59868', sunlight: '#ffc276', ambient: 1.26,
-    palette: { horizon: '#ffb45f', zenith: '#597997', glow: '#ff9d42', cloudLight: '#ffd19b', cloudShadow: '#596477' },
+    settings: { sun: 9, light: 64, sunGlow: 55, upperDarkness: 68, horizonWarmth: 76, turbidity: 3, fog: 16, clouds: 49, wind: 19 },
+    azimuth: sunsetOverlook.azimuth, mist: '#d59868', ambient: 1.26,
+    palette: { cloudLight: '#f4f1eb', cloudShadow: '#596477' },
   },
   overcast: {
-    settings: { sun: 46, light: 22, sunGlow: 15, upperDarkness: 15, horizonWarmth: 0, fog: 48, clouds: 90, wind: 57 },
-    azimuth: 2.61, mist: '#a2ada7', sunlight: '#d8e4ee', ambient: 1.91,
-    palette: { horizon: '#bcc7c5', zenith: '#8295a4', glow: '#e0e8ed', cloudLight: '#e1e5e7', cloudShadow: '#8997a6' },
+    settings: { sun: 46, light: 22, sunGlow: 15, upperDarkness: 15, horizonWarmth: 0, turbidity: 5, fog: 48, clouds: 90, wind: 57 },
+    azimuth: 2.61, mist: '#a2ada7', ambient: 1.91,
+    palette: { cloudLight: '#e1e5e7', cloudShadow: '#8997a6' },
   },
   autumn: {
-    settings: { sun: 11, light: 66, sunGlow: 14, upperDarkness: 85, horizonWarmth: 82, fog: 14, clouds: 43, wind: 8 },
+    settings: { sun: 11, light: 66, sunGlow: 14, upperDarkness: 85, horizonWarmth: 82, turbidity: 3, fog: 14, clouds: 43, wind: 8 },
     colorFilter: { saturation: 144, vibrance: 48 },
-    azimuth: sunsetOverlook.azimuth, mist: '#d8a378', sunlight: '#ffc68a', ambient: 1.36,
-    palette: { horizon: '#ffc481', zenith: '#7692aa', glow: '#ffa75b', cloudLight: '#ffd1aa', cloudShadow: '#637184' },
+    azimuth: sunsetOverlook.azimuth, mist: '#d8a378', ambient: 1.36,
+    palette: { cloudLight: '#f6f2ec', cloudShadow: '#637184' },
   },
 };
 const defaultColorFilter: ColorFilter = { saturation: 100, vibrance: 0 };
@@ -132,11 +131,12 @@ let preset: Preset = 'morning';
 let selectedPreset: Preset | null = preset;
 
 const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; label: string; min: number; max: number; suffix: string }[] = [
-  { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 1, max: 75, suffix: '°' },
+  { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 0, max: 75, suffix: '°' },
   { key: 'light', section: 'sky', label: 'Direct zonlicht', min: 0, max: 100, suffix: '%' },
   { key: 'sunGlow', section: 'sky', label: 'Zonnegloed', min: 0, max: 100, suffix: '%' },
   { key: 'upperDarkness', section: 'sky', label: 'Donkerte bovenlucht', min: 0, max: 100, suffix: '%' },
   { key: 'horizonWarmth', section: 'sky', label: 'Oranje horizon', min: 0, max: 100, suffix: '%' },
+  { key: 'turbidity', section: 'sky', label: 'Luchtwaas (turbiditeit)', min: 1, max: 10, suffix: '' },
   { key: 'fog', section: 'weather', label: 'Mist', min: 0, max: 100, suffix: '%' },
   { key: 'clouds', section: 'weather', label: 'Wolken', min: 0, max: 100, suffix: '%' },
   { key: 'wind', section: 'weather', label: 'Wind', min: 0, max: 100, suffix: '%' },
@@ -290,8 +290,6 @@ async function init() {
   const sunDirection = new THREE.Vector3();
   const skydome = makeSky(sunDirection);
   const ambientLight = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
-  const warmSky = new THREE.Color('#e5c5ac');
-  const lowSun = new THREE.Color('#ffa46c');
   const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -367,7 +365,7 @@ async function init() {
         lakeSample.resize(512, 1);
       }
       lakeSample.setAssets(assetEditor.values);
-      lakeSample.setLight(config.light / 100);
+      lakeSample.setLight(sun.intensity / 3.7);
       const sample = new THREE.Group();
       sample.add(lakeSample.surface, skydome.dome.clone());
       return sample;
@@ -482,18 +480,18 @@ async function init() {
     if (!changed || changed === 'plants') forestFloor.apply(autumn, config.plants / 100);
     fog.color.set(mood.mist);
     fog.density = .005 + atmosphere.fog * .00044;
-    const light = atmosphere.light / 100;
-    const dusk = 1 - THREE.MathUtils.smoothstep(atmosphere.sun, 4, 25);
-    sun.color.set(mood.sunlight).lerp(lowSun,dusk*.46);
-    sun.intensity = 3.7 * light ** 1.29;
-    water.setLight(light);
-    ambientLight.intensity = mood.ambient;
-    ambientLight.color.set('#e4ebd9').lerp(warmSky,dusk*.62);
+    const light = (atmosphere.light / 100) ** 1.29;
     skydome.setAtmosphere(mood.palette, atmosphere.clouds / 100, {
       sunGlow: atmosphere.sunGlow / 100,
       upperDarkness: atmosphere.upperDarkness / 100,
       horizonWarmth: atmosphere.horizonWarmth / 100,
-    });
+    }, atmosphere.sun, atmosphere.turbidity, light);
+    const sunlight = skydome.solarRadiance;
+    const peak = Math.max(sunlight.r, sunlight.g, sunlight.b);
+    sun.color.copy(sunlight).multiplyScalar(1 / Math.max(peak, .001));
+    sun.intensity = 3.7 * light * peak;
+    water.setLight(light * peak);
+    ambientLight.intensity = mood.ambient * (.56 + .44 * THREE.MathUtils.smoothstep(atmosphere.sun, 0, 27));
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
   };
   applyQuality = () => {
