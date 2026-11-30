@@ -17,6 +17,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Houd **Shift** ingedrukt om te rennen. Gebruik **Esc** om te pauzeren en **R** om terug te keren naar het startpunt.
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Bekijk zonsondergang** ga je naar de oostoever, met zicht op de zon boven het meer. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
+- Onder **Zon & lucht** dimt **Direct zonlicht** het licht op het landschap. **Zonnegloed** regelt de helderheid van de zon en haar halo. Met **Donkerte bovenlucht** wordt de lucht sneller donkerder boven de horizon. **Oranje horizon** regelt de sterkte van de warme band bij de horizon.
 - **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
 - Aan de westelijke oever ligt een beloopbare houten steiger. Vier open houten jachttorens staan in de berm of tussen de bomen. Loop recht op de houten ladder af om naar het platform te klimmen. Kies **Naar de jachttorens** op het titelscherm om direct bij een van de vier ladders te beginnen.
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.

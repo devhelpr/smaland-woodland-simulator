@@ -10,13 +10,21 @@ export interface SkyPalette {
   cloudShadow: string;
 }
 
+export interface SkyTuning {
+  sunGlow: number;
+  upperDarkness: number;
+  horizonWarmth: number;
+}
+
 export function makeSky(sunDirection: THREE.Vector3) {
   let cloudDrift = 1;
   const uniforms = {
     cloudScale: { value: 1 }, cloudFeather: { value: 1 }, cloudVariant: { value: 0 },
     cloudTint: { value: new THREE.Color() },
     sunDirection: { value: sunDirection },
-    sunStrength: { value: .7 },
+    sunGlow: { value: .5 },
+    upperDarkness: { value: .6 },
+    horizonWarmth: { value: .4 },
     cloudCover: { value: .4 },
     cloudOffset: { value: new THREE.Vector2() },
     horizon: { value: new THREE.Color() },
@@ -41,7 +49,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
     fragmentShader: /* glsl */ `
       varying vec3 skyDirection;
       uniform vec3 sunDirection;
-      uniform float sunStrength, cloudCover;
+      uniform float sunGlow, upperDarkness, horizonWarmth, cloudCover;
       uniform vec2 cloudOffset;
       uniform float cloudScale, cloudFeather, cloudVariant;
       uniform vec3 cloudTint;
@@ -74,23 +82,25 @@ export function makeSky(sunDirection: THREE.Vector3) {
         float height = max(ray.y, 0.0);
         float sunAlignment = clamp(dot(ray, sunDirection), 0.0, 1.0);
         float dusk = 1.0 - smoothstep(.055, .42, sunDirection.y);
-        float light = pow(sunStrength, .72);
+        float light = pow(sunGlow, .8);
         float towardSun = pow(sunAlignment, 4.0);
-        vec3 daySky = mix(horizon, zenith, smoothstep(.0,.62,sqrt(height)));
-        vec3 sunsetHorizon = horizon * mix(vec3(.77,.87,1.04),vec3(1.0),towardSun);
-        vec3 upperAir = zenith*1.30 + vec3(.078,.132,.165);
-        vec3 eveningSky = mix(sunsetHorizon, upperAir, smoothstep(.06,.34,height));
-        eveningSky = mix(eveningSky, zenith, smoothstep(.31,.90,height));
-        vec3 skyColor = mix(daySky, eveningSky, smoothstep(.0,.80,dusk));
-        skyColor = mix(skyColor, horizon * .64, smoothstep(0.0, .68, max(-ray.y, 0.0)));
+        float falloff = mix(2.4, 10.0, upperDarkness);
+        float skyHeight = (1.0 - exp(-height * falloff)) / (1.0 - exp(-falloff));
+        vec3 upperSky = zenith * mix(1.08, .30, upperDarkness);
+        vec3 horizonColor = horizon * mix(vec3(1.0), vec3(.77,.87,1.04), dusk * (1.0-towardSun));
+        vec3 orange = vec3(.86, .233, .046);
+        float warmBand = horizonWarmth * exp(-height * 8.5) * mix(.65, 1.0, dusk) * (.58 + .42*towardSun);
+        vec3 skyColor = mix(horizonColor, upperSky, skyHeight);
+        skyColor = mix(skyColor, orange, warmBand);
+        skyColor *= mix(1.0, .64, smoothstep(0.0, .68, max(-ray.y, 0.0)));
 
         // Low-angle light adds a warm band and falls off toward the cooler upper sky.
         float horizonGlow = exp(-height*6.8);
         float sunsetBand = exp(-abs(height-sunDirection.y*.59)*9.6);
         vec3 sunlight = mix(glow, glow*vec3(1.0,.86,.54), dusk*.58);
         float sunHaze = pow(sunAlignment, 9.0) * (.24 + .76*horizonGlow);
-        skyColor += sunlight * light * (dusk * sunsetBand * (.09 + .49*towardSun)
-          + sunHaze * (.38 + .42*dusk) + pow(sunAlignment, 360.0)*.80);
+        skyColor += sunlight * light * (dusk * sunsetBand * (.05 + .32*towardSun)
+          + sunHaze * (.27 + .34*dusk) + pow(sunAlignment, 360.0)*.65);
 
         float solarDistance = sqrt(max(0.0, 2.0*(1.0-sunAlignment)));
         float radius = mix(.0067,.0115,dusk);
@@ -116,6 +126,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
           vec3 litCloud = mix(cloudLight, cloudLight*vec3(1.10,.94,.76), dusk*light) * cloudTint;
           float irradiance = edgeLight * (1.0 - mix(.49,.70,dusk)*thickness) * (.42 + .58*light);
           vec3 cloudColor = mix(ambientCloud, litCloud, irradiance);
+          cloudColor = mix(cloudColor, orange, warmBand * .28);
           float rim = (1.0-thickness)*(1.0-thickness) * (.26 + .74*edgeLight);
           cloudColor += sunlight * light * (sunHaze*.69 + dusk*towardSun*.38) * rim;
           cloudColor = mix(skyColor, cloudColor, smoothstep(.012,mix(.23,.16,dusk),height));
@@ -150,9 +161,11 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudVariant.value = assets.cloudVariation;
       uniforms.cloudTint.value.set(assets.cloudTint);
     },
-    setAtmosphere(palette: SkyPalette, cloudCover: number, sunStrength: number) {
+    setAtmosphere(palette: SkyPalette, cloudCover: number, tuning: SkyTuning) {
       uniforms.cloudCover.value = cloudCover;
-      uniforms.sunStrength.value = sunStrength;
+      uniforms.sunGlow.value = tuning.sunGlow;
+      uniforms.upperDarkness.value = tuning.upperDarkness;
+      uniforms.horizonWarmth.value = tuning.horizonWarmth;
       uniforms.horizon.value.set(palette.horizon);
       uniforms.zenith.value.set(palette.zenith);
       uniforms.glow.value.set(palette.glow);
