@@ -390,8 +390,11 @@ async function init() {
   const player = { x: 0, z: 0, feet: 0 };
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
   let simulatorView: (typeof player & { yaw: number; pitch: number; settingsOpen: boolean }) | undefined;
-  const adventure = makeAdventure(element, (x, z, feet) =>
-    structures.step(x, z, feet) !== null && !forest.collides(x, z, config.trees / 100));
+  const adventure = makeAdventure(
+    element,
+    (x, z, feet) => structures.step(x, z, feet) !== null && !forest.collides(x, z, config.trees / 100),
+    { rock, moss, bark, barkNormal, featherMoss },
+  );
   scene.add(adventure.group);
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');

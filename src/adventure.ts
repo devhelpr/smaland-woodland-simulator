@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { makeAdventureModels } from './adventure-models';
+import type { AdventureSurfaces } from './adventure-materials';
 import { heightAt, pathX, SPAWN_Z } from './terrain';
 
 type Point = { x: number; z: number };
@@ -47,12 +48,14 @@ function loadRecord() {
 export function makeAdventure(
   element: (id: string) => HTMLElement,
   canWalk: (x: number, z: number, feet: number) => boolean,
+  surfaces: AdventureSurfaces,
 ) {
-  const models = makeAdventureModels();
+  const models = makeAdventureModels(surfaces);
   const { group, beacon, flame, light, ring } = models;
   const shards = chapters.map(chapter => ({ ...chapter, ...models.makeShard(chapter.color) }));
-  const watchers = chapters.map(({ watcher }) => ({
-    ...models.makeWatcher(), anchor: watcher, windup: 0, recovery: 0, stunned: 0, warded: false,
+  const watchers = chapters.map(({ watcher }, index) => ({
+    ...models.makeWatcher(index), anchor: watcher, windup: 0, recovery: 0, stunned: 0, warded: false,
+    gait: 0, stride: 0,
   }));
   const healthText = element('adventure-health');
   const shardText = element('adventure-shards');
@@ -103,7 +106,9 @@ export function makeAdventure(
       watcher.root.rotation.y = 0;
       watcher.windup = watcher.recovery = watcher.stunned = 0;
       watcher.warded = false;
+      watcher.gait = watcher.stride = watcher.body.position.y = 0;
       watcher.body.rotation.x = 0;
+      watcher.pose(0, 0);
       watcher.setEyes('calm');
     }
     flame.material = models.deadLight;
@@ -182,7 +187,6 @@ export function makeAdventure(
     const close = Math.abs(player.feet - p.y) < 1.36;
     watcher.stunned = Math.max(0, watcher.stunned - delta);
     watcher.recovery = Math.max(0, watcher.recovery - delta);
-    watcher.body.position.y = Math.sin(age * 6 + i * 2) * .095;
 
     if (watcher.stunned > 0) {
       watcher.setEyes('stunned');
@@ -265,7 +269,15 @@ export function makeAdventure(
       light.intensity = 17 + Math.sin(age * 4.3) * 3.2;
       for (const [i, watcher] of watchers.entries()) {
         if (phase !== 'playing') break;
-        if (watcher.root.visible) updateWatcher(watcher, i, player, delta);
+        if (!watcher.root.visible) continue;
+        const { x, z } = watcher.root.position;
+        updateWatcher(watcher, i, player, delta);
+        const position = watcher.root.position;
+        const step = Math.hypot(position.x - x, position.z - z);
+        watcher.gait += step * 7;
+        watcher.stride = MathUtils.damp(watcher.stride, delta > 0 ? Math.min(1, step / delta / 2) : 0, 11, delta);
+        watcher.body.position.y = Math.sin(watcher.gait * 2) * .035 * watcher.stride;
+        watcher.pose(watcher.gait, watcher.stride);
       }
     }
     updateHud(player, yaw);
