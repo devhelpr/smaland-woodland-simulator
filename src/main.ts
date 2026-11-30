@@ -339,7 +339,7 @@ async function init() {
   const water = makeLake(uniforms, sunDirection, sun.color, true);
   const mapToggle = element<HTMLButtonElement>('minimap-toggle');
   const minimap = makeMinimap(element<HTMLCanvasElement>('minimap'), mapToggle, forest.habitat);
-  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock.color, forest.habitat);
+  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock, forest.habitat);
   const terrain = makeTerrain(ground.material);
   const structures = makeStructures(bark,barkNormal);
   scene.add(terrain.group,forest.group,forestFloor.group,water.surface,structures.group);
