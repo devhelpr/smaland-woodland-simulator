@@ -131,11 +131,47 @@
         <p>Wandel tussen de sparren, over de bemoste bosbodem en langs de oever.</p>
         <div class="intro-actions">
           <button id="walk" type="button" data-icon="footprints" disabled>Begin de wandeling</button>
+          <button id="adventure-entry" type="button" data-icon="lantern" disabled>Speel het avontuur</button>
           <button id="lake-view" type="button" data-icon="water" disabled>Naar het meer</button>
           <button id="towers-view" type="button" aria-haspopup="dialog" aria-controls="tower-dialog" data-icon="pin" disabled>Naar de jachttorens</button>
           <button id="sunset-view" type="button" data-icon="sunset" hidden disabled>Bekijk zonsondergang</button>
         </div>
       </section>
+      <section id="adventure-menu" role="dialog" aria-modal="true" aria-labelledby="adventure-title" hidden>
+        <div class="adventure-card">
+          <header class="adventure-card-header">
+            <span class="adventure-emblem" data-icon="lantern" aria-hidden="true"></span>
+            <div><p class="adventure-kicker">Avontuur in Holmahult</p><h2 id="adventure-title">Het laatste dwaallicht</h2></div>
+          </header>
+          <p id="adventure-summary"></p>
+          <p id="adventure-memory" hidden></p>
+          <p id="adventure-instructions">Volg het licht op je kaart. Elke scherf herstelt één leven. Druk op <kbd>E</kbd> of tik op <strong>Lichtpuls</strong> om wachters dichtbij terug te drijven.</p>
+          <dl id="adventure-results" hidden>
+            <div><dt>Score</dt><dd id="adventure-final-score"></dd></div>
+            <div><dt>Tijd</dt><dd id="adventure-final-time"></dd></div>
+            <div><dt>Record</dt><dd id="adventure-record"></dd></div>
+          </dl>
+          <div class="adventure-actions">
+            <button id="adventure-play" type="button">Steek je lantaarn aan</button>
+            <button id="adventure-exit" type="button">Naar de simulator</button>
+          </div>
+        </div>
+      </section>
+      <section id="adventure-hud" aria-label="Avontuurstatus" hidden>
+        <div class="adventure-stats">
+          <span><small>Leven</small><span id="adventure-health"></span></span>
+          <span><small>Scherven</small><span id="adventure-shards"></span></span>
+          <span><small>Tijd over</small><span id="adventure-time"></span></span>
+          <span><small>Score</small><span id="adventure-score"></span></span>
+        </div>
+        <div class="adventure-objective">
+          <span id="adventure-direction" aria-hidden="true">↑</span>
+          <div><strong id="adventure-target"></strong><span id="adventure-distance"></span></div>
+        </div>
+        <p id="adventure-story" role="status"></p>
+        <div id="adventure-lamp"></div>
+      </section>
+      <div id="adventure-hit" aria-hidden="true" hidden></div>
       <div id="reticle" aria-hidden="true" hidden></div>
       <div id="touch-controls" hidden>
         <div id="touch-pad" aria-label="Looprichting">
@@ -144,7 +180,13 @@
           <button type="button" data-move="KeyS" aria-label="Achteruit">↓</button>
           <button type="button" data-move="KeyD" aria-label="Rechts">→</button>
         </div>
-        <button id="stop-touch" type="button" class="icon-button" aria-label="Wandeling pauzeren" data-icon="pause"></button>
+        <div class="touch-actions">
+          <div id="adventure-touch-actions" hidden>
+            <button id="adventure-pulse" type="button" data-icon="lantern"><span id="adventure-pulse-label">Lichtpuls</span></button>
+            <button id="adventure-sprint" type="button" data-move="ShiftLeft">Rennen</button>
+          </div>
+          <button id="stop-touch" type="button" class="icon-button" aria-label="Pauzeren" data-icon="pause"></button>
+        </div>
       </div>
 
       <aside class="minimap" aria-label="Minikaart">
@@ -163,6 +205,7 @@
           <li><span aria-hidden="true">■</span>Steiger</li>
           <li><span aria-hidden="true">▥</span>Brug</li>
           <li><span aria-hidden="true">▲</span>Jachttoren</li>
+          <li id="adventure-map-key" hidden><span aria-hidden="true">✦</span>Doel</li>
         </ul>
       </aside>
 

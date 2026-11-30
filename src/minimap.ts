@@ -2,6 +2,7 @@ import { MathUtils } from 'three';
 import type { Habitat } from './habitat';
 import { dock, erratics, towers } from './landmarks';
 import { bridge, heightAt, noise, pathDistance, waterRatio, WORLD_SIZE } from './terrain';
+import type { AdventureMarker } from './adventure';
 
 const halfWorld = WORLD_SIZE / 2;
 const rasterSize = 608;
@@ -60,6 +61,7 @@ export function makeMinimap(canvas: HTMLCanvasElement, toggle: HTMLButtonElement
   context.lineJoin = 'round';
   let overview = false;
   let previousX = Infinity, previousZ = Infinity, previousYaw = Infinity;
+  let previousMarker: AdventureMarker | undefined;
 
   function toggleView() {
     overview = !overview;
@@ -68,11 +70,12 @@ export function makeMinimap(canvas: HTMLCanvasElement, toggle: HTMLButtonElement
   }
   toggle.addEventListener('click', toggleView);
 
-  function update(x: number, z: number, yaw: number) {
-    if (x === previousX && z === previousZ && yaw === previousYaw) return;
+  function update(x: number, z: number, yaw: number, target?: AdventureMarker) {
+    if (x === previousX && z === previousZ && yaw === previousYaw && target === previousMarker) return;
     previousX = x;
     previousZ = z;
     previousYaw = yaw;
+    previousMarker = target;
 
     const span = overview ? WORLD_SIZE : 144;
     const origin = (position: number) => clamp(position - span / 2, -halfWorld, halfWorld - span);
@@ -95,6 +98,7 @@ export function makeMinimap(canvas: HTMLCanvasElement, toggle: HTMLButtonElement
     for (const tower of towers) mark(tower.x, tower.z, '▲', '#f5cc89', 13);
     mark(dock.x + dock.length / 2, dock.z, '■', '#f5cc89', 11);
     mark(bridge.x, bridge.z, '▥', '#fae4ba', 13);
+    if (target) mark(target.x, target.z, target.symbol, '#fff1a1', 20);
 
     context.save();
     context.translate(clamp(mapX(x), 8, size - 8), clamp(mapZ(z), 8, size - 8));

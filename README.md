@@ -22,6 +22,15 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - In **Bosinstellingen** kun je ook licht, mist, boomdichtheid, mos, onderbegroeiing en beeldkwaliteit zelf instellen.
 - Onder **Kleurfilter** past **Verzadiging** alle kleuren in het 3D-beeld aan. **Vibrance** heeft meer invloed op gedempte kleuren. De neutrale waarden zijn 100% en 0%.
 
+## Avontuur
+
+Kies **Speel het avontuur** voor *Het laatste dwaallicht*. Boswachter Liv is verdwenen en haar lantaarn is gebroken. Vind in drie minuten de drie lichtscherven, ontdek wat er in het bos is gebeurd en breng het licht terug naar de lantaarn bij het startpad.
+
+- De minikaart en de richtingaanwijzer wijzen naar je volgende doel. Loop door een scherf om haar op te rapen en één leven te herstellen.
+- Druk op **E** of tik op **Lichtpuls** om wachters dichtbij tijdelijk terug te drijven. Ren met **Shift** of houd **Rennen** ingedrukt op een aanraakscherm. Je sterft als je al je levens verliest of de tijd op is.
+- Scherven en verjaagde wachters leveren punten op. Bij winst krijg je bonuspunten voor de resterende tijd en levens. Je hoogste score wordt lokaal opgeslagen.
+- Gebruik **Esc** of de pauzeknop om het spel stil te zetten. Vanuit het pauzemenu kun je de laatste herinnering herlezen, verder spelen of terugkeren naar de simulator.
+
 ## Asseteditor
 
 Open **Assets** en kies een categorie. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.

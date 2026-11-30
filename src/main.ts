@@ -11,6 +11,7 @@ import { makeAssetPreview } from './asset-preview';
 import { defaultAssets, type AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
 import { makeMinimap } from './minimap';
+import { makeAdventure } from './adventure';
 
 function element<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -36,6 +37,7 @@ const icons: Record<string, string> = {
   mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 6v4"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 7.5-2 6-5 3 2-6 5-3Z" fill="currentColor"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
+  lantern: '<path d="M9 7V5a3 3 0 0 1 6 0v2M6 8h12M6 21h12M8 8l-1 13m9-13 1 13m-5-10v7m-2-4h4"/>',
 };
 
 function drawIcon(node: HTMLElement, name: string) {
@@ -53,6 +55,12 @@ const loadingStage = element('loading-stage');
 const loadingPercent = element('loading-percent');
 const loadingProgress = element<HTMLProgressElement>('loading-progress');
 const walkButton = element<HTMLButtonElement>('walk');
+const adventureEntry = element<HTMLButtonElement>('adventure-entry');
+const adventurePlay = element<HTMLButtonElement>('adventure-play');
+const adventurePulse = element<HTMLButtonElement>('adventure-pulse');
+const adventureMenu = element('adventure-menu');
+const adventureExit = element('adventure-exit');
+const adventureTouch = element('adventure-touch-actions');
 const lakeButton = element<HTMLButtonElement>('lake-view');
 const sunsetButton = element<HTMLButtonElement>('sunset-view');
 const towersButton = element<HTMLButtonElement>('towers-view');
@@ -381,6 +389,10 @@ async function init() {
   camera.rotation.order = 'YXZ';
   const player = { x: 0, z: 0, feet: 0 };
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
+  let simulatorView: (typeof player & { yaw: number; pitch: number; settingsOpen: boolean }) | undefined;
+  const adventure = makeAdventure(element, (x, z, feet) =>
+    structures.step(x, z, feet) !== null && !forest.collides(x, z, config.trees / 100));
+  scene.add(adventure.group);
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');
   let walking = false, locking = false, hasWalked = false, dragMode = false, walkingWithPointerLock = false;
@@ -399,13 +411,13 @@ async function init() {
   const keys = new Set<string>();
   const axis = (positive: string, negative: string) => Number(keys.has(positive)) - Number(keys.has(negative));
 
-  function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number }) {
+  function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number; feet?: number }) {
     player.x = viewpoint.x;
     player.z = viewpoint.z;
     yaw = viewpoint.yaw;
     pitch = viewpoint.pitch;
     stride = 0;
-    player.feet = heightAt(player.x,player.z);
+    player.feet = viewpoint.feet ?? heightAt(player.x,player.z);
     camera.position.set(player.x, player.feet + 1.69, player.z);
     camera.rotation.set(pitch, yaw, 0);
   }
@@ -428,7 +440,9 @@ async function init() {
   function updateShadow() {
     previousShadowX = player.x;
     previousShadowZ = player.z;
-    const elevation = THREE.MathUtils.degToRad(config.sun), { azimuth } = weather[preset];
+    const mood = weather[simulatorView ? 'goldenHour' : preset];
+    const elevation = THREE.MathUtils.degToRad(simulatorView ? mood.settings.sun : config.sun);
+    const { azimuth } = mood;
     sunDirection.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
     // Center the shadow map higher and farther into the light at low sun angles.
     const reach = (1 - sunDirection.y) * 23;
@@ -445,21 +459,22 @@ async function init() {
     if (!changed || changed === 'trees') forest.treeDensity(config.trees / 100);
     if (!changed || ['moss', 'plants', 'trees'].includes(changed)) detailDirty = true;
     uniforms.moss.value = config.moss / 100;
-    uniforms.wind.value = config.wind / 100;
+    const mood = weather[simulatorView ? 'goldenHour' : preset];
+    const atmosphere = simulatorView ? mood.settings : config;
+    uniforms.wind.value = atmosphere.wind / 100;
     const autumn = preset === 'autumn';
     uniforms.autumn.value = Number(autumn);
     if (!changed || changed === 'plants') forestFloor.apply(autumn, config.plants / 100);
-    const mood = weather[preset];
     fog.color.set(mood.mist);
-    fog.density = .005 + config.fog * .00044;
-    const light = config.light / 100;
-    const dusk = 1 - THREE.MathUtils.smoothstep(config.sun, 4, 25);
+    fog.density = .005 + atmosphere.fog * .00044;
+    const light = atmosphere.light / 100;
+    const dusk = 1 - THREE.MathUtils.smoothstep(atmosphere.sun, 4, 25);
     sun.color.set(mood.sunlight).lerp(lowSun,dusk*.46);
     sun.intensity = .08 + 3.7 * light ** 1.29;
     water.setLight(light);
     ambientLight.intensity = mood.ambient;
     ambientLight.color.set('#e4ebd9').lerp(warmSky,dusk*.62);
-    skydome.setAtmosphere(mood.palette, config.clouds / 100, light);
+    skydome.setAtmosphere(mood.palette, atmosphere.clouds / 100, light);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
   };
   applyQuality = () => {
@@ -485,16 +500,18 @@ async function init() {
     app.classList.toggle('walking', active);
     reticle.hidden = !active || coarse.matches;
     touchControls.hidden = !active || !coarse.matches;
-    intro.hidden = active;
+    intro.hidden = active || Boolean(simulatorView);
     if (active) {
-      hasWalked = true;
+      if (simulatorView) adventure.showPlay(player, yaw);
+      else hasWalked = true;
       showAssets(false);
       showSettings(false);
       canvas.focus({ preventScroll: true });
     } else {
       keys.clear();
       drag = null;
-      walkButton.lastChild!.textContent = hasWalked ? 'Hervat wandeling' : 'Begin de wandeling';
+      if (simulatorView) adventure.showMenu();
+      else walkButton.lastChild!.textContent = hasWalked ? 'Hervat wandeling' : 'Begin de wandeling';
     }
   }
 
@@ -503,6 +520,7 @@ async function init() {
     walkingWithPointerLock = false;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     walkButton.disabled = false;
+    adventurePlay.disabled = false;
     walkingState(false);
     if (document.activeElement === canvas) walkButton.focus({ preventScroll: true });
   }
@@ -512,6 +530,7 @@ async function init() {
     locking = false;
     dragMode = true;
     walkButton.disabled = false;
+    adventurePlay.disabled = false;
     walkingState(true);
     message('Sleep met de muis om rond te kijken.');
   }
@@ -528,7 +547,7 @@ async function init() {
       return;
     }
     locking = true;
-    walkButton.disabled = true;
+    (simulatorView ? adventurePlay : walkButton).disabled = true;
     try {
       const promise = canvas.requestPointerLock();
       promise?.catch(dragFallback);
@@ -538,6 +557,46 @@ async function init() {
     }
   }
   walkButton.addEventListener('click', start);
+  adventureEntry.addEventListener('click', () => {
+    if (!worldReady || walking || locking || simulatorView) return;
+    clearTimeout(noticeTimer);
+    notice.hidden = true;
+    simulatorView = { ...player, yaw, pitch, settingsOpen: !panel.hidden };
+    showSettings(false);
+    app.classList.add('adventure');
+    adventureTouch.hidden = element('adventure-map-key').hidden = false;
+    adventure.enter();
+    intro.hidden = true;
+    spawn();
+    apply();
+  });
+  adventurePlay.addEventListener('click', event => {
+    if (!worldReady || !simulatorView || walking || locking) return;
+    if (adventure.phase !== 'playing') {
+      spawn();
+      adventure.reset();
+      adventure.group.visible = true;
+    }
+    start(event);
+  });
+  adventureExit.addEventListener('click', () => {
+    if (!simulatorView || walking || locking) return;
+    const previousView = simulatorView;
+    simulatorView = undefined;
+    adventure.group.visible = false;
+    app.classList.remove('adventure');
+    adventureMenu.hidden = element('adventure-map-key').hidden = adventureTouch.hidden = true;
+    moveTo(previousView);
+    showSettings(previousView.settingsOpen);
+    apply();
+    intro.hidden = false;
+    adventureEntry.focus({ preventScroll: true });
+  });
+  adventureMenu.addEventListener('keydown', event => {
+    if (event.code !== 'Tab') return;
+    event.preventDefault();
+    (document.activeElement === adventurePlay || adventurePlay.disabled ? adventureExit : adventurePlay).focus();
+  });
   lakeButton.addEventListener('click', event => {
     if (!worldReady || walking || locking) return;
     moveTo(lake.viewpoint);
@@ -575,11 +634,16 @@ async function init() {
   element('stop-touch').addEventListener('click', pause);
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
+      if (!locking) {
+        document.exitPointerLock();
+        return;
+      }
       dragMode = false;
       locking = false;
       walkingWithPointerLock = true;
       lookAfter = performance.now() + 110;
       walkButton.disabled = false;
+      adventurePlay.disabled = false;
       walkingState(true);
     } else if (walkingWithPointerLock) pause();
   });
@@ -589,6 +653,9 @@ async function init() {
     help.showModal();
   });
   window.addEventListener('blur', () => keys.clear());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && simulatorView && (walking || locking)) pause();
+  });
   canvas.addEventListener('blur', () => keys.clear());
   window.addEventListener('resize', resize);
   coarse.addEventListener('change', () => {
@@ -597,11 +664,20 @@ async function init() {
   });
   app.classList.toggle('touch', coarse.matches);
   const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+  adventurePulse.addEventListener('pointerdown', event => event.preventDefault());
+  adventurePulse.addEventListener('click', () => {
+    if (walking && simulatorView) adventure.pulse(player);
+  });
   window.addEventListener('keydown', event => {
     if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
     if (!walking || event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.code === 'KeyM' && !event.repeat) { minimap.toggleView(); return; }
-    if (event.code === 'KeyR') { spawn(); return; }
+    if (event.code === 'KeyE' && simulatorView) {
+      event.preventDefault();
+      if (!event.repeat) adventure.pulse(player);
+      return;
+    }
+    if (event.code === 'KeyR' && !simulatorView) { spawn(); return; }
     if (walkKeys.has(event.code)) {
       keys.add(event.code);
       event.preventDefault();
@@ -643,7 +719,7 @@ async function init() {
     }
   }
 
-  function updateCamera(delta: number) {
+  function updateCamera(delta: number, elapsed: number) {
     if (walking) {
       look(axis('ArrowRight', 'ArrowLeft') * Math.PI / 2 * delta, axis('ArrowDown', 'ArrowUp') * 1.2 * delta);
     }
@@ -680,7 +756,11 @@ async function init() {
     const eye = player.feet + 1.69 + bob;
     camera.position.set(player.x, THREE.MathUtils.damp(camera.position.y, eye, 13, delta), player.z);
     camera.rotation.set(pitch, yaw, 0);
-    minimap.update(player.x, player.z, yaw);
+    if (walking && simulatorView) {
+      adventure.update(player, yaw, delta, elapsed);
+      if (adventure.phase !== 'playing') pause();
+    }
+    minimap.update(player.x, player.z, yaw, adventure.marker);
     const bearing = (Math.round(-THREE.MathUtils.radToDeg(yaw)) % 360 + 360) % 360;
     if (bearing !== previousBearing) {
       previousBearing = bearing;
@@ -697,10 +777,11 @@ async function init() {
   let lastTime = performance.now();
   function renderFrame(now: number) {
     if (document.hidden) { lastTime = now; return; }
-    const delta = Math.min((now - lastTime) / 1000, .05);
+    const elapsed = Math.max(0, (now - lastTime) / 1000);
+    const delta = Math.min(elapsed, .05);
     lastTime = now;
     uniforms.time.value += delta;
-    updateCamera(delta);
+    updateCamera(delta, elapsed);
     skydome.update(uniforms.wind.value, delta);
     if (assetPreview.visible) {
       assetPreview.render();
@@ -727,6 +808,7 @@ async function init() {
   await waitForPaint();
   worldReady = true;
   walkButton.disabled = false;
+  adventureEntry.disabled = false;
   lakeButton.disabled = false;
   sunsetButton.disabled = towersButton.disabled = false;
   forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
@@ -738,7 +820,9 @@ async function init() {
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     pause();
+    worldReady = false;
     walkButton.disabled = true;
+    adventureEntry.disabled = adventurePlay.disabled = true;
     lakeButton.disabled = true;
     sunsetButton.disabled = towersButton.disabled = true;
     if (towerDialog.open) towerDialog.close();
@@ -747,7 +831,9 @@ async function init() {
     message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
+    worldReady = true;
     walkButton.disabled = false;
+    adventureEntry.disabled = adventurePlay.disabled = false;
     lakeButton.disabled = false;
     sunsetButton.disabled = towersButton.disabled = false;
     forestPreview.disabled = lakePreview.disabled = isolateButton.disabled = false;
