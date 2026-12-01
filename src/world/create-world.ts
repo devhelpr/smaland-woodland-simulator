@@ -45,7 +45,7 @@ export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.C
   ]);
   progress(65, 'Bomen en ondergroei opbouwen…');
   await waitForPaint();
-  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 } };
+  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 }, snow: { value: 0 } };
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
   progress(80, 'Landschap opbouwen…');

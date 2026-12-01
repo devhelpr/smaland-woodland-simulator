@@ -221,6 +221,7 @@ export interface MaterialSettings {
   time: { value: number };
   wind: { value: number };
   autumn: { value: number };
+  snow: { value: number };
 }
 
 export interface SurfaceMaps {
@@ -250,7 +251,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
     Object.assign(shader.uniforms, {
       ...appearance,
       habitatMap: { value: habitat.texture }, habitatUV: { value: habitat.uv },
-      mossCover: settings.moss, autumnAmount: settings.autumn,
+      mossCover: settings.moss, autumnAmount: settings.autumn, snowAmount: settings.snow,
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite.color },
       stoneNormalTex: { value: granite.normal }, stoneRoughTex: { value: granite.roughness },
       mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
@@ -262,7 +263,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       .replace('#include <common>', `#include <common>
         varying vec3 vForestWorld;
         varying vec3 vForestNormal;
-        uniform float mossCover, autumnAmount, mossScale;
+        uniform float mossCover, autumnAmount, mossScale, snowAmount;
         uniform vec3 mossTint, soilTint;
         uniform sampler2D habitatMap;
         uniform vec2 habitatUV;
@@ -323,6 +324,24 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - tread*.74));
         vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights) * .76;
         diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
+        float snowCover = 0.0;
+        vec2 snowUV = p * 38.0;
+        float snowGrain = .5;
+        float grainDetail = 0.0;
+        if (snowAmount > 0.0) {
+          float drift = surfaceNoise(p * .31 + vec2(5.4, 18.6));
+          float snowDepth = drift * .52 + patches * .33 + litter * .15;
+          float deposition = snowDepth + .27 * (1.0 - verge) - .40 * tread;
+          float riverBank = smoothstep(-.018, .075, shore + .045 * (bankTexture - .5));
+          snowCover = snowAmount * smoothstep(.26, .59, deposition)
+            * smoothstep(.26, .80, n.y) * riverBank;
+          // Filter individual grains before they become smaller than a pixel.
+          grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(snowUV)));
+          snowGrain = surfaceNoise(snowUV);
+          float grain = mix(.5, snowGrain, grainDetail);
+          vec3 snow = vec3(.79, .85, .91) * mix(.84, 1.03, .57 * snowDepth + .43 * grain);
+          diffuseColor.rgb = mix(diffuseColor.rgb, snow, snowCover);
+        }
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 soilNormal = texture2D(normalMap, soilPoint.xz).xyz * 2.0 - 1.0;
@@ -331,6 +350,11 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec3 surfaceNormal = mix(mix(soilNormal, trailNormal, packed), mossNormal, cover);
         float detailFade = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
         surfaceNormal.xy *= detailFade * (.91 + cover * .12) * max(0.0, n.y);
+        if (snowCover > 0.0) {
+          vec2 grainSlope = vec2(surfaceNoise(snowUV + vec2(.4, 0.0)),
+            surfaceNoise(snowUV + vec2(0.0, .4))) - snowGrain;
+          surfaceNormal = mix(surfaceNormal, vec3(grainSlope * .34 * grainDetail, 1.0), snowCover);
+        }
         normal = normalize(getTangentFrame(-vViewPosition, normal, soilPoint.xz) * surfaceNormal);
       `)
       .replace('#include <roughnessmap_fragment>', `
@@ -339,6 +363,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float trailRoughness = texture2D(stoneRoughTex, trailUV).g;
         float dryRoughness = mix(mix(soilRoughness, trailRoughness, packed), mossRoughness, cover);
         float roughnessFactor = clamp(dryRoughness * (.97 - .16*damp) - .18*wetBank, .43, .97);
+        roughnessFactor = mix(roughnessFactor, .87, snowCover);
       `);
   };
   return {

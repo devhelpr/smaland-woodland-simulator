@@ -3,6 +3,7 @@ import { createWorld } from '../world/create-world';
 import { makeColorGrade } from './color-grade';
 import { moonDirection } from './night-sky';
 import { makeSky } from './sky';
+import { makeSnow } from './snow';
 import { weather, type EnvironmentSettings, type Quality, type Setting, type WeatherPreset } from './weather';
 
 type Position = { x: number; z: number };
@@ -44,7 +45,8 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
 
   const world = await createWorld(sunDirection, sun.color, progress, waitForPaint);
   const { uniforms, forest, forestFloor, terrain, structures, water } = world;
-  scene.add(terrain.group, forest.group, forestFloor.group, water.surface, structures.group, camera);
+  const snow = makeSnow();
+  scene.add(terrain.group, forest.group, forestFloor.group, water.surface, structures.group, snow.flakes, camera);
 
   let detailDistance = 39;
   let reflectionSize = 960;
@@ -80,6 +82,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
 
   function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], nightMode: boolean) {
     skydome.setNight(nightMode);
+    snow.setNight(nightMode);
     sun.visible = !nightMode;
     moon.visible = nightMode;
     if (nightMode) {
@@ -157,6 +160,12 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     uniforms.time.value += delta;
   }
 
+  function setWinter(enabled: boolean) {
+    uniforms.snow.value = Number(enabled);
+    forestFloor.setWinter(enabled);
+    water.invalidateReflection();
+  }
+
   function render(delta: number, player: Position, settings: EnvironmentSettings, inAdventure: boolean, preview?: () => void) {
     skydome.update(uniforms.wind.value, delta);
     if (preview) {
@@ -175,12 +184,13 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       detailDirty = false;
     }
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow(player, settings, inAdventure);
+    snow.update(uniforms.snow.value > 0, camera, delta, uniforms.wind.value);
     renderer.render(scene, camera);
     colorGrade.apply();
   }
 
   return {
     renderer, scene, camera, world, skydome, sunDirection, sun,
-    resize, updateShadow, applyEnvironment, applyQuality, invalidateAssets, advanceTime, render,
+    resize, updateShadow, applyEnvironment, applyQuality, invalidateAssets, advanceTime, setWinter, render,
   };
 }

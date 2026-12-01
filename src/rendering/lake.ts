@@ -134,6 +134,7 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
 
   return {
     surface,
+    invalidateReflection() { lastRender = -Infinity; },
     setAssets(assets: AssetSettings) {
       material.uniforms.waveScale.value = 100 / assets.waveSize;
       material.uniforms.waveStrength.value = assets.waveStrength / 100;

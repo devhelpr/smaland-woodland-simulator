@@ -574,7 +574,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMap
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
       ...contact,
-      rockMoss: uniforms.moss, rockAutumn: uniforms.autumn, mossGrowth,
+      rockMoss: uniforms.moss, rockAutumn: uniforms.autumn, snowAmount: uniforms.snow, mossGrowth,
       graniteColor: { value: rock.color }, graniteNormal: { value: rock.normal }, graniteRough: { value: rock.roughness },
       rockMossColor: { value: moss.color }, rockFeatherMoss: { value: featherMoss },
       rockMossNormal: { value: moss.normal }, rockMossRough: { value: moss.roughness },
@@ -592,7 +592,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMap
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
-        uniform float rockMoss, rockAutumn, mossGrowth, rockMossScale;
+        uniform float rockMoss, rockAutumn, mossGrowth, rockMossScale, snowAmount;
         uniform vec3 rockSoilTint, rockMossTint;
         uniform sampler2D graniteColor, graniteNormal, graniteRough;
         uniform sampler2D rockMossColor, rockFeatherMoss, rockMossNormal, rockMossRough, contactSoil;
@@ -643,16 +643,20 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMap
         vec3 mossRgb = mix(rockLayer(rockMossColor, mossPoint, weights),
           rockLayer(rockFeatherMoss, mossPoint*.77, weights) * vec3(1.36,1.31,1.16), .79) * rockMossTint;
         diffuseColor.rgb = mix(mix(stone, soil * mix(.72,1.02,damp), contact*.91), mossRgb, mossCoverage);
+        float snowCap = snowAmount * smoothstep(.51, .90, normalize(vStoneNormal).y + (breakup-.5)*.24)
+          * smoothstep(.025, .24, vStoneLocal.y + (breakup-.5)*.24);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.77,.83,.88) * mix(.86, 1.0, breakup), snowCap);
       `)
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = mix(rockLayer(graniteRough, grain, weights).g, .96, contact);
         roughnessFactor = clamp(mix(roughnessFactor, rockLayer(rockMossRough, mossPoint, weights).g, mossCoverage), .52, .98);
+        roughnessFactor = mix(roughnessFactor, .87, snowCap);
       `)
       .replace('#include <normal_fragment_maps>', `
         float detail = 1.0 - smoothstep(15.0, 53.0, length(vViewPosition));
         vec3 stoneRelief = rockRelief(graniteNormal, grain, weights, normal, .50 * detail * (1.0 - .60*contact));
         vec3 mossRelief = rockRelief(rockMossNormal, mossPoint, weights, normal, .63 * detail);
-        normal = normalize(mix(stoneRelief, mossRelief, mossCoverage));
+        normal = normalize(mix(mix(stoneRelief, mossRelief, mossCoverage), normal, snowCap * .72));
       `);
   };
   return material;

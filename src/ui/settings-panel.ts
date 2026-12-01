@@ -18,9 +18,11 @@ const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; lab
   { key: 'vibrance', section: 'color', label: 'Vibrance', min: -100, max: 100, suffix: '%' },
 ];
 
-export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQualityChange: (quality: Quality) => void) {
+export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQualityChange: (quality: Quality) => void,
+  onWinterChange: (enabled: boolean) => void) {
   const qualitySelect = element<HTMLSelectElement>('quality');
   const nightButton = element<HTMLButtonElement>('night-mode');
+  const winterButton = element<HTMLButtonElement>('winter-snow');
   const flashlightHint = element('flashlight-hint');
   const flashlightTouch = element('flashlight-touch');
   const sunsetButton = element<HTMLButtonElement>('sunset-view');
@@ -29,6 +31,14 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   let preset: Preset = 'morning';
   let selectedPreset: Preset | null = preset;
   let nightMode = false;
+  let winter = false;
+
+  function setWinter(enabled: boolean) {
+    if (winter === enabled) return;
+    winter = enabled;
+    winterButton.setAttribute('aria-pressed', String(winter));
+    onWinterChange(winter);
+  }
 
   const inputs = new Map<Setting, { input: HTMLInputElement; output: HTMLOutputElement }>();
   const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset]')];
@@ -74,6 +84,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
     sync();
     onChange();
   });
+  winterButton.addEventListener('click', () => setWinter(!winter));
   for (const button of presetButtons) {
     button.addEventListener('click', () => {
       nightMode = false;
@@ -88,6 +99,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   qualitySelect.addEventListener('change', () => onQualityChange(qualitySelect.value as Quality));
   element('reset').addEventListener('click', () => {
     nightMode = false;
+    setWinter(false);
     preset = selectedPreset = 'morning';
     Object.assign(config, defaults);
     Object.assign(sharedColorFilter, defaultColorFilter);
