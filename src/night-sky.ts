@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 
-// Visible from the lakeside viewpoint, above the trees on the opposite shore.
-export const moonDirection = new Vector3(.946, .310, -.100).normalize();
+// Keep the full moon above the opening in the canopy at the start of the walk.
+export const moonDirection = new Vector3(-.010, .334, -.942).normalize();
 
 export const nightSkyGLSL = /* glsl */ `
   uniform vec3 moonDirection;
@@ -19,7 +19,7 @@ export const nightSkyGLSL = /* glsl */ `
     float halo = pow(alignment, 150.0);
     vec3 color = mix(vec3(.0021,.0038,.0085), vec3(.0009,.0016,.0045), smoothstep(0.0,.8,height));
     color *= skyFade;
-    color += skyFade * vec3(.005,.007,.012) * (halo + .18 * pow(alignment, 9.0));
+    color += skyFade * vec3(.010,.014,.022) * (halo + .15 * pow(alignment, 9.0));
 
     // A fixed star field with varied magnitudes and subtle temperature differences.
     vec2 grid = ray.xz * (115.0 / (1.0 + height));
@@ -35,7 +35,8 @@ export const nightSkyGLSL = /* glsl */ `
 
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), moonDirection));
     vec3 up = cross(moonDirection, right);
-    vec2 moon = vec2(dot(ray, right), dot(ray, up)) / .007;
+    // Enlarge the apparent disc so its surface is readable at the walking camera's field of view.
+    vec2 moon = vec2(dot(ray, right), dot(ray, up)) / .024;
     float distanceToMoon = length(moon);
     float edge = clamp(fwidth(distanceToMoon) * .65, .006, .22);
     float disk = (1.0 - smoothstep(1.0-edge, 1.0+edge, distanceToMoon)) * step(.99, alignment);

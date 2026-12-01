@@ -316,7 +316,7 @@ async function init() {
   sun.shadow.camera.right = sun.shadow.camera.top = 29;
   sun.shadow.normalBias = .05;
   sun.shadow.bias = -.00017;
-  const moon = new THREE.DirectionalLight('#c3d6ff', .39);
+  const moon = new THREE.DirectionalLight('#d4e2ff', 1.05);
   moon.castShadow = true;
   moon.shadow.copy(sun.shadow);
   moon.visible = false;
@@ -505,7 +505,7 @@ async function init() {
       sun.intensity = 0;
       ambientLight.color.set('#a0b6d6');
       ambientLight.groundColor.set('#555868');
-      ambientLight.intensity = .29;
+      ambientLight.intensity = .36;
       fog.color.set('#101a2b');
       fog.density = .003 + atmosphere.fog * .00012;
       water.setLight(0, true);
