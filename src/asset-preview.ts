@@ -43,6 +43,8 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
   let showFoliage = true;
   let subject: THREE.Object3D | null = null;
   let fitPending = false;
+  let boundsPending = false;
+  let fittedDistance = 0;
 
   function replaceSubject(fit: boolean) {
     if (subject) {
@@ -54,9 +56,10 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
     subject = visible ? createModel(id, showFoliage) : null;
     if (subject) scene.add(subject);
     fitPending ||= fit;
+    boundsPending = Boolean(subject);
   }
 
-  function frame() {
+  function frame(resetView: boolean) {
     if (!subject) return;
     const sky = id === 'sky';
     const bounds = new THREE.Box3().setFromObject(subject);
@@ -65,13 +68,17 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
     const cameraAngle = THREE.MathUtils.degToRad(camera.fov * .5);
     const fittingAngle = Math.atan(Math.tan(cameraAngle) * Math.min(viewport.clientWidth, viewport.clientHeight) / app.clientHeight);
     const distance = sky ? 2 : radius / Math.sin(Math.max(.03, fittingAngle)) * 1.06;
+    const offset = camera.position.clone().sub(orbit.target);
+    const preserveView = !resetView && fittedDistance > 0;
+    const zoom = preserveView ? offset.length() / fittedDistance : 1;
+    const direction = preserveView ? offset
+      : sky ? new THREE.Vector3(.04, -.55, 1) : new THREE.Vector3(1, id === 'lake' ? 1.15 : .38, 1.35);
     orbit.target.copy(sphere.center);
     orbit.minDistance = sky ? .25 : radius * .11;
     orbit.maxDistance = distance * 4;
     orbit.maxPolarAngle = id === 'lake' ? Math.PI / 2 - .035 : Math.PI;
-    const direction = sky ? new THREE.Vector3(.04, -.55, 1) : new THREE.Vector3(1, id === 'lake' ? 1.15 : .38, 1.35);
-    camera.position.copy(orbit.target).addScaledVector(direction.normalize(), distance);
-    orbit.update();
+    camera.position.copy(orbit.target).addScaledVector(direction.normalize(), distance * zoom);
+    fittedDistance = distance;
   }
 
   function selectModel(next: Model) {
@@ -157,9 +164,10 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
       camera.setViewOffset(outer.width, outer.height,
         outer.left + outer.width * .5 - view.left - view.width * .5,
         outer.top + outer.height * .5 - view.top - view.height * .5, outer.width, outer.height);
-      if (fitPending) {
-        frame();
+      if (fitPending || boundsPending) {
+        frame(fitPending);
         fitPending = false;
+        boundsPending = false;
       }
       orbit.update();
       renderer.render(scene, camera);

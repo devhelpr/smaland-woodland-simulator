@@ -137,6 +137,12 @@ export const branchGeometryKeys = [
   'branchLength', 'branchThickness', 'branchTiers', 'branchesPerTier', 'branchAngle',
   ...Object.keys(branchDefaults) as (keyof typeof branchDefaults)[],
 ] as const;
+export const foliageGeometryKeys = {
+  spruce: ['spruceNeedleLength', 'spruceNeedleWidth', 'spruceNeedleDensity'],
+  pine: ['pineNeedleLength', 'pineNeedleWidth', 'pineNeedleDensity'],
+  birch: ['birchLeafLength', 'birchLeafWidth', 'birchLeafDensity'],
+} as const;
+export const treeGeometryKeys = new Set<AssetKey>([...branchGeometryKeys, ...Object.values(foliageGeometryKeys).flat()]);
 export const assetSetFormat = 'smaland-assetset';
 export const singleAssetFormat = 'smaland-procedural-asset';
 const allFields = assetGroups.flatMap(group => group.fields);

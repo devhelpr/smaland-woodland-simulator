@@ -9,7 +9,7 @@ import { makeStructures } from './structures';
 import { sunsetOverlook, towers } from './landmarks';
 import { makeAssetEditor } from './asset-editor';
 import { makeAssetPreview } from './asset-preview';
-import { defaultAssets, type AssetSettings } from './assets';
+import type { AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
 import { makeMinimap } from './minimap';
 import { makeAdventure } from './adventure';
@@ -72,11 +72,11 @@ const qualitySelect = element<HTMLSelectElement>('quality');
 const panel = element('panel');
 const assetsPanel = element('asset-panel');
 const assetsButton = element('edit-assets');
-let applyAssets = (_assets: AssetSettings) => {};
+let applyAssets = (_assets: AssetSettings, _previewOnly?: boolean) => {};
 let previewGroup = '';
 let selectPreviewGroup = (_group: string) => {};
 let closeAssetPreview = () => {};
-const assetEditor = makeAssetEditor(assetsPanel, values => applyAssets(values), group => {
+const assetEditor = makeAssetEditor(assetsPanel, (values, previewOnly) => applyAssets(values, previewOnly), group => {
   previewGroup = group;
   selectPreviewGroup(group);
 });
@@ -377,6 +377,7 @@ async function init() {
   const groundSample = new THREE.Mesh(new THREE.BoxGeometry(4, .42, 4), ground.material);
   groundSample.position.set(16, 0, 11);
   let lakeSample: ReturnType<typeof makeLake> | undefined;
+  let previewDraft: AssetSettings | undefined;
   const assetPreview = makeAssetPreview(app, renderer, (id, foliage) => {
     if (id === 'sky') return skydome.dome.clone();
     if (id === 'soil') return groundSample;
@@ -391,7 +392,7 @@ async function init() {
       sample.add(lakeSample.surface, skydome.dome.clone());
       return sample;
     }
-    return forest.preview(id, foliage) ?? forestFloor.preview(id) ?? structures.preview(id);
+    return forest.preview(id, foliage, previewDraft) ?? forestFloor.preview(id) ?? structures.preview(id);
   });
   selectPreviewGroup = assetPreview.selectGroup;
   selectPreviewGroup(previewGroup);
@@ -401,19 +402,20 @@ async function init() {
     if (walking || locking) pause();
     assetPreview.setOpen(!assetPreview.visible);
   });
-  const shadowAssets = ['spruceWidth', 'spruceHeight', 'pineWidth', 'pineHeight', 'birchWidth', 'birchHeight', 'stoneSize', 'boulderSize'] as const;
-  let appliedAssets = defaultAssets;
-  applyAssets = assets => {
+  applyAssets = (assets, previewOnly) => {
+    previewDraft = previewOnly ? assets : undefined;
+    if (previewOnly) {
+      assetPreview.refresh();
+      return;
+    }
     skydome.setAssets(assets);
     ground.setAssets(assets);
-    const { shadowChanged, plantDensityChanged } = forest.setAssets(assets);
+    const { shadowChanged, detailChanged } = forest.setAssets(assets);
     forestFloor.setAssets(assets);
     water.setAssets(assets);
     structures.setAssets(assets);
-    if (plantDensityChanged || assets.spruceHeight !== appliedAssets.spruceHeight
-      || assets.pineHeight !== appliedAssets.pineHeight || assets.birchHeight !== appliedAssets.birchHeight) detailDirty = true;
-    if (shadowChanged || shadowAssets.some(key => assets[key] !== appliedAssets[key])) renderer.shadowMap.needsUpdate = true;
-    appliedAssets = assets;
+    if (detailChanged) detailDirty = true;
+    if (shadowChanged) renderer.shadowMap.needsUpdate = true;
     assetPreview.refresh();
   };
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);

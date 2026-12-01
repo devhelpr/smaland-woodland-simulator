@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { branchGeometryKeys, defaultAssets, placementScaleLimits, type AssetSettings } from './assets';
+import { branchGeometryKeys, defaultAssets, foliageGeometryKeys, placementScaleLimits, type AssetSettings } from './assets';
 import { makeInstanceScale, previewInstance, refreshInstanceBounds } from './asset-scales';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, waterRatio, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
@@ -298,19 +298,21 @@ function join(parts: THREE.BufferGeometry[]) {
   return merged;
 }
 
-const foliageKeys = {
-  spruce: ['spruceNeedleLength', 'spruceNeedleWidth', 'spruceNeedleDensity'],
-  pine: ['pineNeedleLength', 'pineNeedleWidth', 'pineNeedleDensity'],
-  birch: ['birchLeafLength', 'birchLeafWidth', 'birchLeafDensity'],
-} as const;
-
 function crownSettings(kind: TreeKind, assets: AssetSettings) {
   const birch = isBirch(kind) ? birchProfiles[kind] : undefined;
-  const [length, width, density] = foliageKeys[isBirch(kind) ? 'birch' : kind];
+  const [length, width, density] = foliageGeometryKeys[isBirch(kind) ? 'birch' : kind];
   return { length: assets[length] / 100, width: assets[width] / 100, density: assets[density] / 100, birch };
 }
 
-function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
+type DetailedTree = { wood: THREE.BufferGeometry; leaves: THREE.BufferGeometry };
+type TreeModels = DetailedTree & {
+  middleWood: THREE.BufferGeometry; distantWood: THREE.BufferGeometry;
+  middle: THREE.BufferGeometry; distant: THREE.BufferGeometry;
+};
+
+function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, includeLods: false): DetailedTree;
+function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings): TreeModels;
+function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, includeLods = true) {
   const rng = randomFrom(4401 + variant * 37);
   const settings = crownSettings(kind, assets);
   const profile = settings.birch;
@@ -326,7 +328,9 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
       ? birchForkOffset(t, birchForkEnd, birchForkSpread) : -birchForkOffset(t, 1, birchMainSpread));
     return center;
   };
-  const wood = makeTreeWood(), middleWood = makeTreeWood(), distantWood = makeTreeWood();
+  const wood = makeTreeWood();
+  const middleWood = includeLods ? makeTreeWood() : null;
+  const distantWood = includeLods ? makeTreeWood() : null;
   const medium: THREE.BufferGeometry[] = [], distant: THREE.BufferGeometry[] = [];
   const bark = profile?.bark ?? [1, 1, 1];
   const repeat = profile?.barkRepeat ?? 4.8;
@@ -343,8 +347,8 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
       * (1 + (secondary ? .19 : .24) * (1 - t) ** 18);
     const stemTint = (t: number) => tint(profile ? lerp(profile.barkBase, 1, smoothstep(lerp(from, to, t), .012, .18)) : 1);
     wood.sweep(point, stemRadius, secondary ? 9 : 14, secondary ? 7 : 10, stemTint, repeat);
-    middleWood.sweep(point, stemRadius, secondary ? 6 : 10, 7, stemTint, repeat);
-    distantWood.sweep(point, stemRadius, secondary ? 4 : 6, 5, stemTint, repeat);
+    middleWood?.sweep(point, stemRadius, secondary ? 6 : 10, 7, stemTint, repeat);
+    distantWood?.sweep(point, stemRadius, secondary ? 4 : 6, 5, stemTint, repeat);
   }
 
   stem(0, 1, radius);
@@ -355,12 +359,12 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
       -.028 * t ** .64, Math.sin(angle) * reach * t));
     const rootTint = () => tint(.54);
     wood.branch(root, radius * .35, radius * .05, 4, 5, rootTint, repeat * 1.7, i * .13);
-    middleWood.branch(root, radius * .35, radius * .05, 2, 4, rootTint, repeat * 1.7, i * .13);
+    middleWood?.branch(root, radius * .35, radius * .05, 2, 4, rootTint, repeat * 1.7, i * .13);
   }
 
   function sprig(start: THREE.Vector3, end: THREE.Vector3, transverse: THREE.Vector3, seed: number, showDistant: boolean) {
     volume.sprig(start, end, transverse, seed);
-    if (settings.density === 0) return;
+    if (!includeLods || settings.density === 0) return;
     const axis = end.clone().sub(start);
     if (axis.lengthSq() < 1e-8) return;
     const side = transverse.clone().addScaledVector(axis, -axis.dot(transverse) / axis.lengthSq());
@@ -428,8 +432,8 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
       };
       const size = stemRadius * thickness * (spruce ? .46 : pine ? .49 : .54);
       wood.branch(point, size, size * taper, spruce ? 5 : 6, 6, branchTint, repeat * 2.5, j * .15);
-      middleWood.branch(point, size, size * taper, 4, 5, branchTint, repeat * 2.5, j * .15);
-      if (showDistant) distantWood.branch(point, size, size * taper, 2, 4, branchTint, repeat * 2.5, j * .15);
+      middleWood?.branch(point, size, size * taper, 4, 5, branchTint, repeat * 2.5, j * .15);
+      if (showDistant) distantWood?.branch(point, size, size * taper, 2, 4, branchTint, repeat * 2.5, j * .15);
       if (bare) continue;
 
       const spread = reach * (spruce ? .28 : pine ? .32 : .34);
@@ -449,7 +453,7 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
         const branchlet: Curve = t => origin.clone().addScaledVector(direction, length * t)
           .add(new THREE.Vector3(0, upward * t ** 1.65 + Math.sin(Math.PI * t) * length * .12, 0));
         wood.branch(branchlet, size * .28, size * .035, 3, 4, twigTint, repeat * 3, s * .21);
-        middleWood.branch(branchlet, size * .28, size * .035, 2, 3, twigTint, repeat * 3, s * .21);
+        middleWood?.branch(branchlet, size * .28, size * .035, 2, 3, twigTint, repeat * 3, s * .21);
         const fan = new THREE.Vector3(-direction.z * spread * .72, spread * (spruce ? .54 + .14 * s : .40), direction.x * spread * .72);
         sprig(branchlet(.18), branchlet(1), fan, seed + s + 4, showDistant && (s < 2 || j % 2 === 0));
       }
@@ -466,7 +470,7 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
           .add(new THREE.Vector3(0, forkReach * (rise * u + (pine ? .18 : -(profile?.droop ?? .65) * .25) * u ** 2), 0));
         const forkSize = size * lerp(1, taper, t ** .65) * .69;
         wood.branch(forkPoint, forkSize, forkSize * taper, 4, 5, branchTint, repeat * 2.8, k * .19);
-        middleWood.branch(forkPoint, forkSize, forkSize * taper, 2, 4, branchTint, repeat * 2.8, k * .19);
+        middleWood?.branch(forkPoint, forkSize, forkSize * taper, 2, 4, branchTint, repeat * 2.8, k * .19);
         const width = spread * .65;
         sprig(forkPoint(.23), forkPoint(1), new THREE.Vector3(-direction.z * width, width * .55, direction.x * width),
           seed + k + 12, showDistant && k === 0);
@@ -485,6 +489,9 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
     if (forked) sprig(bend(.80, true), bend(birchForkEnd, true), new THREE.Vector3(.031, .008, -.019), 19417, true);
   }
 
+  const detailed = { wood: wood.finish(), leaves: volume.finish() };
+  if (!middleWood || !distantWood) return detailed;
+
   const emptyCards = () => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
@@ -493,7 +500,7 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings) {
     return geometry;
   };
   return {
-    wood: wood.finish(), middleWood: middleWood.finish(), distantWood: distantWood.finish(), leaves: volume.finish(),
+    ...detailed, middleWood: middleWood.finish(), distantWood: distantWood.finish(),
     middle: medium.length ? join(medium) : emptyCards(), distant: distant.length ? join(distant) : emptyCards(),
   };
 }
@@ -843,9 +850,12 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     ['grassWidth', 'grassHeight', 'grassDensity', 'grassTint'],
     ['mossWidth', 'mossHeight', 'mossTuftDensity', 'mossTuftTint'],
   ] as const;
+  function plantScale(key: typeof plantKeys[number][0 | 1]) {
+    return assets.plantSize * assets[key] / 10000;
+  }
   function scalePlant(plant: LodBatch, i: number) {
     const [width, height] = plantKeys[i];
-    plant.scale(assets.plantSize * assets[width] / 10000, assets.plantSize * assets[height] / 10000);
+    plant.scale(plantScale(width), plantScale(height));
   }
   function plantDensity(i: number, vegetation: number, moss: number) {
     const density = assets[plantKeys[i][2]];
@@ -1123,7 +1133,6 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     Object.values(model).forEach(geometry => padWindBounds(geometry, .32));
     return model;
   };
-  type TreeModels = ReturnType<typeof buildTree>;
   const coreModels = treeKinds.map(() => new Map<number, TreeModels>());
 
   function makeTreePair(zone: THREE.Group, models: TreeModels, kind: number, entries: Specimen[]): TreePair {
@@ -1419,12 +1428,24 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
 
   return {
     group, habitat, collides, detail,
-    preview(id: string, showFoliage: boolean) {
+    preview(id: string, showFoliage: boolean, draft = assets) {
       const kind = treeKinds.indexOf(id as TreeKind);
       if (kind >= 0) {
         const specimen = new THREE.Group();
         const size = treeSize(kind, kind === 0 ? 15 : kind === 1 ? 14 : 12);
-        const { wood, leaves } = (coreModels[kind].get(0) ?? lodTrees[kind]);
+        const species = treeKinds[kind];
+        const foliageKeys = foliageGeometryKeys[isBirch(species) ? 'birch' : species];
+        const geometryChanged = branchGeometryKeys.some(key => assets[key] !== draft[key])
+          || foliageKeys.some(key => assets[key] !== draft[key]);
+        const coreModel = coreModels[kind].get(0);
+        const model = geometryChanged ? treeGeometry(species, coreModel ? 0 : 7, draft, false) : coreModel ?? lodTrees[kind];
+        const { wood, leaves } = model;
+        if (geometryChanged) {
+          specimen.addEventListener('removed', () => {
+            wood.dispose();
+            leaves.dispose();
+          });
+        }
         specimen.scale.set(size * treeWidths[kind], size * treeHeights[kind], size * treeWidths[kind]);
         specimen.add(new THREE.InstancedMesh(wood, barkMaterials[kind].preview, 1));
         if (showFoliage) specimen.add(new THREE.InstancedMesh(leaves, foliageMaterials[kind].preview, 1));
@@ -1435,8 +1456,8 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const [width, height] = plantKeys[plantIndex];
         const part = plantParts[plantIndex];
         const mesh = new THREE.InstancedMesh(part.solidGeometry, part.preview, 1);
-        const across = assets.plantSize * assets[width] / 10000;
-        mesh.scale.set(across, assets.plantSize * assets[height] / 10000, across);
+        const across = plantScale(width);
+        mesh.scale.set(across, plantScale(height), across);
         return mesh;
       }
       if (id === 'stone') return previewInstance(stones.mesh, assets.stoneSize / 100);
@@ -1447,9 +1468,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const previous = assets;
       assets = values;
       const branchChanged = branchGeometryKeys.some(key => previous[key] !== values[key]);
-      let shadowChanged = branchChanged;
+      let shadowChanged = branchChanged || previous.stoneSize !== values.stoneSize || previous.boulderSize !== values.boulderSize;
+      let detailChanged = plantKeys.some(([, , density]) => previous[density] !== values[density]);
       for (const [i, kind] of treeKinds.entries()) {
-        const keys = foliageKeys[isBirch(kind) ? 'birch' : kind];
+        const keys = foliageGeometryKeys[isBirch(kind) ? 'birch' : kind];
         const leavesChanged = keys.some(key => previous[key] !== values[key]);
         if (branchChanged || leavesChanged) rebuildTrees(i);
         if (!leavesChanged) continue;
@@ -1460,8 +1482,13 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       }
       foliageSway.value = values.foliageSway / 100;
       for (const [i, kind] of treeKinds.entries()) {
-        treeWidths[i] = (kind === 'spruce' ? values.spruceWidth : kind === 'pine' ? values.pineWidth : values.birchWidth) / 100;
-        treeHeights[i] = (kind === 'spruce' ? values.spruceHeight : kind === 'pine' ? values.pineHeight : values.birchHeight) / 100;
+        const width = (kind === 'spruce' ? values.spruceWidth : kind === 'pine' ? values.pineWidth : values.birchWidth) / 100;
+        const height = (kind === 'spruce' ? values.spruceHeight : kind === 'pine' ? values.pineHeight : values.birchHeight) / 100;
+        const heightChanged = treeHeights[i] !== height;
+        shadowChanged ||= heightChanged || treeWidths[i] !== width;
+        detailChanged ||= heightChanged;
+        treeWidths[i] = width;
+        treeHeights[i] = height;
       }
       treeBatches.forEach((batches, kind) => {
         for (const { trunk, crown } of batches) {
@@ -1502,7 +1529,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       for (const { simple, middle, detailed, preview } of barkMaterials) {
         for (const material of [simple, middle, detailed, preview]) material.color.set(values.barkTint);
       }
-      return { shadowChanged, plantDensityChanged: plantKeys.some(([, , key]) => previous[key] !== values[key]) };
+      return { shadowChanged, detailChanged };
     },
     treeDensity(ratio: number) {
       density = ratio;

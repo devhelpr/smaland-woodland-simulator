@@ -36,7 +36,7 @@ Kies **Speel het avontuur** voor *Het laatste dwaallicht*. Boswachter Liv is ver
 
 ## Asseteditor
 
-Open **Assets** en kies een categorie. Elke wijziging verschijnt direct in de simulator. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
+Open **Assets** en kies een categorie. Wijzigingen zijn meteen zichtbaar. Bij schuifregelaars voor takken, bladeren en naalden zie je het losse model tijdens het slepen veranderen. Het bos werkt bij zodra je de schuifregelaar loslaat. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
 
 Klik op **Los bekijken** om één model uit de actieve categorie te isoleren. Kies het model linksboven. De vier berkenmodellen zijn ruwe berk, zachte berk, de ingesneden ‘Laciniata’ en Ermanberk. De berkeninstellingen gelden voor alle vier. Sleep of gebruik de pijltjestoetsen om te draaien. Zoom met scroll, pinch of de toetsen **+** en **−**. Gebruik **Blad tonen** om bij bomen tussen het takkenskelet en de volledige boom te wisselen.
 

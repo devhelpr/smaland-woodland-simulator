@@ -1,29 +1,59 @@
 import {
   assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, isAssetVersion, readAssetFile,
-  readAssetValues, sameAssets, singleAssetFormat, type AssetSettings, type AssetSet,
+  readAssetValues, sameAssets, singleAssetFormat, treeGeometryKeys, type AssetSettings, type AssetSet,
 } from './assets';
 
 const storageKey = 'smaland.asset-editor.v1';
+const draftKey = storageKey + '.draft';
+const setPrefix = storageKey + '.set.';
 const defaults: AssetSet = { id: 'default', name: 'Standaard', values: defaultAssets };
+const storageError = 'Lokale opslag is niet beschikbaar. Exporteer de set om deze te bewaren.';
+
+function readStorage(key: string) {
+  const raw = localStorage.getItem(key);
+  try { return JSON.parse(raw ?? 'null'); } catch { return null; }
+}
+
+function readSet(item: { id?: unknown; name?: unknown; values?: unknown } | null, version: number) {
+  const name = assetName(item?.name);
+  const values = readAssetValues(item?.values, undefined, version);
+  if (!name || !values || typeof item?.id !== 'string' || item.id === defaults.id) return null;
+  return { id: item.id, name, values: { ...defaultAssets, ...values } };
+}
+
+function readSavedSets(sets: AssetSet[]) {
+  const byId = new Map(sets.map(set => [set.id, set]));
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(setPrefix)) continue;
+    const raw = readStorage(key);
+    if (!isAssetVersion(raw?.version)) continue;
+    const set = readSet(raw, raw.version);
+    if (set && key === setPrefix + set.id) byId.set(set.id, set);
+  }
+  return [...byId.values()];
+}
 
 function load() {
-  const fallback = { version: assetVersion, sets: [] as AssetSet[], id: defaults.id, draft: { ...defaultAssets }, name: '' };
+  const fallback = { sets: [] as AssetSet[], id: defaults.id, draft: { ...defaultAssets }, name: '' };
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-    if (!raw || !Array.isArray(raw.sets)) return fallback;
-    const version = raw.version ?? 1;
-    if (!isAssetVersion(version)) return fallback;
-    const sets: AssetSet[] = [];
-    for (const item of raw.sets) {
-      const name = assetName(item?.name);
-      const values = readAssetValues(item?.values, undefined, version);
-      if (name && typeof item?.id === 'string' && item.id !== defaults.id && values && !sets.some(set => set.id === item.id)) {
-        sets.push({ id: item.id, name, values: { ...defaultAssets, ...values } });
+    const legacy = readStorage(storageKey);
+    const version = legacy?.version ?? 1;
+    const legacySets = new Map<string, AssetSet>();
+    if (Array.isArray(legacy?.sets) && isAssetVersion(version)) {
+      for (const item of legacy.sets) {
+        const set = readSet(item, version);
+        if (set && !legacySets.has(set.id)) legacySets.set(set.id, set);
       }
     }
+    const sets = readSavedSets([...legacySets.values()]);
+    const storedDraft = readStorage(draftKey);
+    const raw = isAssetVersion(storedDraft?.version) ? storedDraft : legacy;
+    const draftVersion = raw?.version ?? 1;
+    if (!raw || !isAssetVersion(draftVersion)) return { ...fallback, sets };
     const active = sets.find(set => set.id === raw.id) ?? defaults;
-    const draft = { ...active.values, ...readAssetValues(raw.draft, undefined, version) };
-    return { version: assetVersion, sets, id: active.id, draft, name: assetName(raw.name) };
+    const draft = { ...active.values, ...readAssetValues(raw.draft, undefined, draftVersion) };
+    return { sets, id: active.id, draft, name: assetName(raw.name) };
   } catch {
     return fallback;
   }
@@ -42,7 +72,7 @@ function download(name: string, data: object) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSettings) => void, selectGroup: (id: string) => void) {
+export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSettings, previewOnly?: boolean) => void, selectGroup: (id: string) => void) {
   const find = <T extends HTMLElement>(id: string) => panel.querySelector<T>('#' + id)!;
   const choice = find<HTMLButtonElement>('asset-choice');
   const options = find('asset-options');
@@ -56,6 +86,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
   let group = assetGroups[0];
   let cursor = 0;
   let pendingFrame = 0;
+  let geometryPending = false;
 
   nameInput.value = state.name;
   const available = () => [defaults, ...state.sets];
@@ -64,11 +95,33 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
 
   function persist(message?: string) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      const { id, draft, name } = state;
+      localStorage.setItem(draftKey, JSON.stringify({ version: assetVersion, id, draft, name }));
       status.textContent = message ?? (changed() ? 'Gewijzigd · nog niet opgeslagen als set' : 'Wijzigingen zijn direct zichtbaar.');
     } catch {
-      status.textContent = 'Lokale opslag is niet beschikbaar. Exporteer de set om deze te bewaren.';
+      status.textContent = storageError;
     }
+  }
+
+  function refreshSavedSets() {
+    try { state.sets = readSavedSets(state.sets); } catch { /* Keep the in-memory sets. */ }
+  }
+
+  function commit(message?: string) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = 0;
+    geometryPending = false;
+    apply(state.draft);
+    persist(message);
+  }
+
+  function scheduleApply(previewOnly: boolean) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      if (previewOnly) apply(state.draft, true);
+      else commit();
+    });
   }
 
   function refreshChoice() {
@@ -94,6 +147,8 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     options.hidden = !open;
     choice.setAttribute('aria-expanded', String(open));
     if (open) {
+      refreshSavedSets();
+      refreshChoice();
       cursor = available().findIndex(set => set.id === state.id);
       renderOptions();
     } else {
@@ -108,8 +163,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     toggleOptions(false);
     renderFields();
     refreshChoice();
-    apply(state.draft);
-    persist(message);
+    commit(message);
   }
 
   choice.addEventListener('click', () => toggleOptions(options.hidden));
@@ -165,16 +219,12 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       label.htmlFor = input.id;
       label.textContent = field.label;
 
-      function update(value: number | string) {
+      function update(value: number | string, previewOnly = false) {
         if (value === state.draft[field.key]) return;
         state.draft = { ...state.draft, [field.key]: value };
         refreshChoice();
-        if (pendingFrame) return;
-        pendingFrame = requestAnimationFrame(() => {
-          pendingFrame = 0;
-          apply(state.draft);
-          persist();
-        });
+        geometryPending ||= previewOnly;
+        scheduleApply(previewOnly);
       }
       if (field.type === 'range') {
         const exact = document.createElement('input');
@@ -193,11 +243,20 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
         const syncSlider = () => input.style.setProperty('--fill',
           (input.valueAsNumber - field.min) * 100 / (field.max - field.min) + '%');
         syncSlider();
+        const deferGeometry = treeGeometryKeys.has(field.key);
+        const finishGeometryEdit = () => {
+          if (geometryPending) scheduleApply(false);
+        };
         input.addEventListener('input', () => {
           exact.value = input.value;
           syncSlider();
-          update(input.valueAsNumber);
+          update(input.valueAsNumber, deferGeometry);
         });
+        if (deferGeometry) {
+          input.addEventListener('change', finishGeometryEdit);
+          input.addEventListener('pointercancel', finishGeometryEdit);
+          input.addEventListener('blur', finishGeometryEdit);
+        }
         exact.addEventListener('change', () => {
           const value = Number.isFinite(exact.valueAsNumber)
             ? Math.max(field.min, Math.min(field.max, Math.round(exact.valueAsNumber)))
@@ -236,7 +295,13 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     const index = state.sets.findIndex(existing => existing.id === id);
     if (index < 0) state.sets.push(set);
     else state.sets[index] = set;
-    select(set, 'Opgeslagen · ' + name);
+    let message = 'Opgeslagen · ' + name;
+    try {
+      localStorage.setItem(setPrefix + id, JSON.stringify({ version: assetVersion, ...set }));
+    } catch {
+      message = storageError;
+    }
+    select(set, message);
   }
 
   function hasName(name: string, except?: string) {
@@ -254,6 +319,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       status.textContent = 'Vul een naam in voor deze set.';
       return;
     }
+    refreshSavedSets();
     const current = active();
     const id = current !== defaults && current.name.toLowerCase() === name.toLowerCase() ? current.id : newId();
     if (hasName(name, id)) {
@@ -288,9 +354,9 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
         state.draft = { ...state.draft, ...imported.values };
         renderFields();
         refreshChoice();
-        apply(state.draft);
-        persist('Asset toegepast · ' + group.label);
+        commit('Asset toegepast · ' + group.label);
       } else {
+        refreshSavedSets();
         let name = imported.name;
         for (let count = 2; hasName(name); count++) {
           const suffix = ' (' + count + ')';
@@ -304,9 +370,12 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
   });
   refreshChoice();
   renderFields();
-  persist();
+  status.textContent = changed() ? 'Gewijzigd · nog niet opgeslagen als set' : 'Wijzigingen zijn direct zichtbaar.';
   return {
     get values() { return state.draft; },
-    close: () => toggleOptions(false),
+    close() {
+      toggleOptions(false);
+      if (pendingFrame || geometryPending) commit();
+    },
   };
 }
