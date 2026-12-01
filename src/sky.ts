@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetSettings } from './assets';
 import { surfaceNoiseGLSL } from './terrain';
+import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
 
 export interface SkyPalette {
@@ -20,6 +21,8 @@ export function makeSky(sunDirection: THREE.Vector3) {
     cloudScale: { value: 1 }, cloudFeather: { value: 1 }, cloudVariant: { value: 0 },
     cloudTint: { value: new THREE.Color() },
     sunDirection: { value: sunDirection },
+    moonDirection: { value: moonDirection },
+    night: { value: false },
     sunGlow: { value: .5 },
     upperDarkness: { value: .6 },
     horizonWarmth: { value: .4 },
@@ -48,12 +51,14 @@ export function makeSky(sunDirection: THREE.Vector3) {
     fragmentShader: /* glsl */ `
       varying vec3 skyDirection;
       uniform vec3 sunDirection;
+      uniform bool night;
       uniform float sunGlow, upperDarkness, horizonWarmth, cloudCover, directLight;
       uniform vec2 cloudOffset, solarDisk;
       uniform float cloudScale, cloudFeather, cloudVariant;
       uniform vec3 cloudTint;
       uniform vec3 skyCoefficients[10], solarRadiance, cloudLight, cloudShadow;
       ${surfaceNoiseGLSL}
+      ${nightSkyGLSL}
 
       float cloudNoise(vec2 p) {
         mat2 twist = mat2(.84, -.54, .54, .84);
@@ -88,8 +93,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
         return max(vec3(0.0), horizon * scattering * skyCoefficients[9]);
       }
 
-      void main() {
-        vec3 ray = normalize(skyDirection);
+      vec3 dayRadiance(vec3 ray) {
         float height = max(ray.y, 0.0);
         float sunAlignment = clamp(dot(ray, sunDirection), -1.0, 1.0);
         float dusk = 1.0 - smoothstep(.055, .42, sunDirection.y);
@@ -148,7 +152,12 @@ export function makeSky(sunDirection: THREE.Vector3) {
         }
 
         skyColor += solarRadiance * disk * light * transmission * mix(4.0, 8.0, limb);
-        gl_FragColor = vec4(skyColor, 1.0);
+        return skyColor;
+      }
+
+      void main() {
+        vec3 ray = normalize(skyDirection);
+        gl_FragColor = vec4(night ? nightRadiance(ray) : dayRadiance(ray), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -162,6 +171,9 @@ export function makeSky(sunDirection: THREE.Vector3) {
   return {
     dome,
     solarRadiance: uniforms.solarRadiance.value,
+    setNight(active: boolean) {
+      uniforms.night.value = active;
+    },
     setAssets(assets: AssetSettings) {
       cloudDrift = assets.cloudDrift / 100;
       uniforms.cloudScale.value = 100 / assets.cloudSize;

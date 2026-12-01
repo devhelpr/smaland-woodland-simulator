@@ -46,6 +46,7 @@
               <button type="button" data-preset="goldenHour" data-icon="sunset">Golden hour</button>
               <button type="button" data-preset="overcast" data-icon="cloud">Bewolkt</button>
               <button type="button" data-preset="autumn" data-icon="leaf">Herfst · Golden hour</button>
+              <button id="night-mode" type="button" aria-pressed="false" data-icon="moon">Heldere nacht</button>
             </div>
           </section>
           <section class="setting-section">
@@ -185,6 +186,7 @@
           <button type="button" data-move="KeyD" aria-label="Rechts">→</button>
         </div>
         <div class="touch-actions">
+          <button id="flashlight-touch" class="icon-button" type="button" aria-label="Zaklamp" aria-pressed="false" data-icon="flashlight" hidden></button>
           <div id="adventure-touch-actions" hidden>
             <button id="adventure-pulse" type="button" data-icon="lantern"><span id="adventure-pulse-label">Lichtpuls</span></button>
             <button id="adventure-sprint" type="button" data-move="ShiftLeft">Rennen</button>
@@ -218,6 +220,7 @@
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Lopen</span>
           <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><kbd data-icon="mouse" aria-label="Muis"></kbd> Kijken</span>
           <span><kbd>Shift</kbd> Rennen</span>
+          <span id="flashlight-hint" hidden><kbd>F</kbd> Zaklamp</span>
           <span><kbd>Esc</kbd> Pauze</span>
         </div>
         <div class="touch-hint">Sleep om rond te kijken</div>
@@ -238,6 +241,7 @@
           <dt>Shift</dt><dd>Rennen</dd>
           <dt>Esc</dt><dd>Pauzeren</dd>
           <dt>M</dt><dd>Wisselen tussen minikaart en overzicht</dd>
+          <dt>F</dt><dd>Zaklamp aan of uit tijdens een heldere nacht</dd>
           <dt>R</dt><dd>Terug naar het startpunt</dd>
         </dl>
         <p>Op een aanraakscherm gebruik je de pijltjes om te lopen. Sleep over het bos om rond te kijken.</p>

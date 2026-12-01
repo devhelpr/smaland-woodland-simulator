@@ -15,7 +15,7 @@ const waterShader = {
     lakeWind: { value: 0 },
     sunDirection: { value: new THREE.Vector3() },
     sunTint: { value: new THREE.Color() },
-    sunStrength: { value: 0 },
+    sunStrength: { value: 0 }, waterLight: { value: 1 },
     waveScale: { value: 1 }, waveStrength: { value: 1 }, reflectivity: { value: 1 },
   },
   vertexShader: /* glsl */ `
@@ -35,7 +35,7 @@ const waterShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform vec3 color, sunDirection, sunTint;
-    uniform float lakeTime, lakeWind, sunStrength, waveScale, waveStrength, reflectivity;
+    uniform float lakeTime, lakeWind, sunStrength, waterLight, waveScale, waveStrength, reflectivity;
     varying vec4 vReflection;
     varying vec3 vLakePosition;
     #include <fog_pars_fragment>
@@ -71,7 +71,7 @@ const waterShader = {
       float tinted = absorbed * (1.0 - reflected);
       float opacity = reflected + tinted;
       vec3 waterTint = mix(vec3(.064,.058,.036), color, deepWater);
-      vec3 waterColor = (reflectedScene * reflected + waterTint * tinted) / max(opacity, .0001);
+      vec3 waterColor = (reflectedScene * reflected + waterTint * waterLight * tinted) / max(opacity, .0001);
       vec3 halfDirection = normalize(sunDirection + viewDirection);
       float halfCosine = max(dot(normal, halfDirection), .001);
       float slopeSquared = (1.0 - halfCosine*halfCosine) / (halfCosine*halfCosine);
@@ -141,8 +141,9 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
       material.uniforms.color.value.set(assets.waterTint);
       lastRender = -Infinity;
     },
-    setLight(strength: number) {
+    setLight(strength: number, night = false) {
       material.uniforms.sunStrength.value = strength;
+      material.uniforms.waterLight.value = night ? .10 : 1;
       lastRender = -Infinity;
     },
     resize(size: number, aspect: number) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { configureTexture, heightAt, lake, makeTerrain, pathX, SPAWN_Z, surfaceTexture, terrainMaterial, WORLD_SIZE, type SurfaceMaps } from './terrain';
 import { birchTexture, makeVegetation } from './vegetation';
 import { makeSky, type SkyPalette, type SkyTuning } from './sky';
+import { moonDirection } from './night-sky';
 import { makeLake } from './lake';
 import { makeForestFloor } from './forest-floor';
 import { makeStructures } from './structures';
@@ -26,6 +27,8 @@ const icons: Record<string, string> = {
   sunset: '<path d="M3 18h18M6 21h12M8 18a4 4 0 0 1 8 0M12 3v5m-2-2 2 2 2-2M5 10l2 2m12-2-2 2"/>',
   water: '<path d="M3 8c2.2 0 2.2-2 4.5-2S9.8 8 12 8s2.2-2 4.5-2S18.8 8 21 8M3 13c2.2 0 2.2-2 4.5-2s2.3 2 4.5 2 2.2-2 4.5-2 2.3 2 4.5 2M3 18c2.2 0 2.2-2 4.5-2s2.3 2 4.5 2 2.2-2 4.5-2 2.3 2 4.5 2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  moon: '<path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/>',
+  flashlight: '<path d="M8 3h8v4l-2 4v9a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-9L8 7Zm0 4h8m-6 7h4"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 1 1 .9-8.9 5.5 5.5 0 0 1 10.6 1.6A3.7 3.7 0 0 1 18 18Z"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   leaf: '<path d="M20 4c1 8-2.5 14-8 14a6 6 0 0 1-6-6c0-5 6.5-7.5 14-8ZM4 20l9-9"/>',
@@ -81,6 +84,9 @@ const settingsButton = element('settings');
 const help = element<HTMLDialogElement>('help-dialog');
 const reticle = element('reticle');
 const touchControls = element('touch-controls');
+const nightButton = element<HTMLButtonElement>('night-mode');
+const flashlightTouch = element<HTMLButtonElement>('flashlight-touch');
+const flashlightHint = element('flashlight-hint');
 const coarse = matchMedia('(pointer: coarse)');
 
 type Quality = 'low' | 'balanced' | 'high';
@@ -129,6 +135,7 @@ type Setting = keyof typeof defaults;
 const config = { ...defaults };
 let preset: Preset = 'morning';
 let selectedPreset: Preset | null = preset;
+let nightMode = false;
 
 const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; label: string; min: number; max: number; suffix: string }[] = [
   { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 0, max: 75, suffix: '°' },
@@ -175,19 +182,28 @@ for (const { key, section, label, min, max } of fields) {
 }
 
 function sync() {
-  for (const { key, min, max, suffix } of fields) {
+  for (const { key, section, min, max, suffix } of fields) {
     const { input, output } = inputs.get(key)!;
+    input.disabled = nightMode && (section === 'sky' || key === 'clouds');
     input.value = String(config[key]);
     input.style.setProperty('--fill', `${(config[key] - min) * 100 / (max - min)}%`);
     output.value = `${config[key]}${suffix}`;
   }
-  for (const button of presetButtons) button.setAttribute('aria-pressed', String(button.dataset.preset === selectedPreset));
-  sunsetButton.hidden = (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
+  for (const button of presetButtons) button.setAttribute('aria-pressed', String(!nightMode && button.dataset.preset === selectedPreset));
+  nightButton.setAttribute('aria-pressed', String(nightMode));
+  flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
+  sunsetButton.hidden = nightMode || (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
 }
 sync();
 
+nightButton.addEventListener('click', () => {
+  nightMode = !nightMode;
+  sync();
+  apply();
+});
 for (const button of presetButtons) {
   button.addEventListener('click', () => {
+    nightMode = false;
     preset = button.dataset.preset as Preset;
     selectedPreset = preset;
     const { settings, colorFilter } = weather[preset];
@@ -198,6 +214,7 @@ for (const button of presetButtons) {
 }
 qualitySelect.addEventListener('change', () => applyQuality());
 element('reset').addEventListener('click', () => {
+  nightMode = false;
   preset = selectedPreset = 'morning';
   Object.assign(config, defaults);
   Object.assign(sharedColorFilter, defaultColorFilter);
@@ -299,7 +316,11 @@ async function init() {
   sun.shadow.camera.right = sun.shadow.camera.top = 29;
   sun.shadow.normalBias = .05;
   sun.shadow.bias = -.00017;
-  scene.add(skydome.dome, ambientLight, sun, sun.target);
+  const moon = new THREE.DirectionalLight('#c3d6ff', .39);
+  moon.castShadow = true;
+  moon.shadow.copy(sun.shadow);
+  moon.visible = false;
+  scene.add(skydome.dome, ambientLight, sun, sun.target, moon, moon.target);
 
   loadingStage.textContent = 'Materialen laden…';
   const materials = new THREE.LoadingManager();
@@ -365,7 +386,7 @@ async function init() {
         lakeSample.resize(512, 1);
       }
       lakeSample.setAssets(assetEditor.values);
-      lakeSample.setLight(sun.intensity / 3.7);
+      lakeSample.setLight(sun.intensity / 3.7, nightMode);
       const sample = new THREE.Group();
       sample.add(lakeSample.surface, skydome.dome.clone());
       return sample;
@@ -397,6 +418,16 @@ async function init() {
   };
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
   camera.rotation.order = 'YXZ';
+  const flashlight = new THREE.SpotLight('#fff0d9', 235, 32, Math.PI / 7, .52, 2);
+  flashlight.position.set(.13, -.15, -.14);
+  flashlight.target.position.set(.13, -.15, -12);
+  flashlight.visible = false;
+  camera.add(flashlight, flashlight.target);
+  scene.add(camera);
+  function setFlashlight(active: boolean) {
+    flashlight.visible = active;
+    flashlightTouch.setAttribute('aria-pressed', String(active));
+  }
   const player = { x: 0, z: 0, feet: 0 };
   let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
   let simulatorView: (typeof player & { yaw: number; pitch: number; settingsOpen: boolean }) | undefined;
@@ -458,10 +489,46 @@ async function init() {
     const { azimuth } = mood;
     sunDirection.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
     // Center the shadow map higher and farther into the light at low sun angles.
-    const reach = (1 - sunDirection.y) * 23;
-    sun.target.position.set(player.x + sunDirection.x * reach, 6, player.z - 7 + sunDirection.z * reach);
-    sun.position.copy(sun.target.position).addScaledVector(sunDirection, 64);
+    const light = nightMode ? moon : sun;
+    const direction = nightMode ? moonDirection : sunDirection;
+    const reach = (1 - direction.y) * 23;
+    light.target.position.set(player.x + direction.x * reach, 6, player.z - 7 + direction.z * reach);
+    light.position.copy(light.target.position).addScaledVector(direction, 64);
     renderer.shadowMap.needsUpdate = true;
+  }
+
+  function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings']) {
+    skydome.setNight(nightMode);
+    sun.visible = !nightMode;
+    moon.visible = nightMode;
+    if (nightMode) {
+      sun.intensity = 0;
+      ambientLight.color.set('#a0b6d6');
+      ambientLight.groundColor.set('#555868');
+      ambientLight.intensity = .29;
+      fog.color.set('#101a2b');
+      fog.density = .003 + atmosphere.fog * .00012;
+      water.setLight(0, true);
+      return;
+    }
+
+    setFlashlight(false);
+    ambientLight.color.set('#e4ebd9');
+    ambientLight.groundColor.set('#756a40');
+    fog.color.set(mood.mist);
+    fog.density = .005 + atmosphere.fog * .00044;
+    const light = (atmosphere.light / 100) ** 1.29;
+    skydome.setAtmosphere(mood.palette, atmosphere.clouds / 100, {
+      sunGlow: atmosphere.sunGlow / 100,
+      upperDarkness: atmosphere.upperDarkness / 100,
+      horizonWarmth: atmosphere.horizonWarmth / 100,
+    }, atmosphere.sun, atmosphere.turbidity, light);
+    const sunlight = skydome.solarRadiance;
+    const peak = Math.max(sunlight.r, sunlight.g, sunlight.b);
+    sun.color.copy(sunlight).multiplyScalar(1 / Math.max(peak, .001));
+    sun.intensity = 3.7 * light * peak;
+    water.setLight(light * peak);
+    ambientLight.intensity = mood.ambient * (.56 + .44 * THREE.MathUtils.smoothstep(atmosphere.sun, 0, 27));
   }
 
   apply = (changed) => {
@@ -478,20 +545,7 @@ async function init() {
     const autumn = preset === 'autumn';
     uniforms.autumn.value = Number(autumn);
     if (!changed || changed === 'plants') forestFloor.apply(autumn, config.plants / 100);
-    fog.color.set(mood.mist);
-    fog.density = .005 + atmosphere.fog * .00044;
-    const light = (atmosphere.light / 100) ** 1.29;
-    skydome.setAtmosphere(mood.palette, atmosphere.clouds / 100, {
-      sunGlow: atmosphere.sunGlow / 100,
-      upperDarkness: atmosphere.upperDarkness / 100,
-      horizonWarmth: atmosphere.horizonWarmth / 100,
-    }, atmosphere.sun, atmosphere.turbidity, light);
-    const sunlight = skydome.solarRadiance;
-    const peak = Math.max(sunlight.r, sunlight.g, sunlight.b);
-    sun.color.copy(sunlight).multiplyScalar(1 / Math.max(peak, .001));
-    sun.intensity = 3.7 * light * peak;
-    water.setLight(light * peak);
-    ambientLight.intensity = mood.ambient * (.56 + .44 * THREE.MathUtils.smoothstep(atmosphere.sun, 0, 27));
+    applyLighting(mood, atmosphere);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow();
   };
   applyQuality = () => {
@@ -500,10 +554,11 @@ async function init() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
     renderer.shadowMap.enabled = quality !== 'low';
     const shadowSize = quality === 'high' ? 3072 : 2048;
-    if (shadowSize !== sun.shadow.mapSize.x) {
-      sun.shadow.mapSize.set(shadowSize, shadowSize);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
+    for (const { shadow } of [sun, moon]) {
+      if (shadowSize === shadow.mapSize.x) continue;
+      shadow.mapSize.set(shadowSize, shadowSize);
+      shadow.map?.dispose();
+      shadow.map = null;
     }
     detailDistance = { low: 25, balanced: 37, high: 54 }[quality];
     reflectionSize = { low: 448, balanced: 960, high: 1408 }[quality];
@@ -685,10 +740,19 @@ async function init() {
   adventurePulse.addEventListener('click', () => {
     if (walking && simulatorView) adventure.pulse(player);
   });
+  flashlightTouch.addEventListener('pointerdown', event => event.preventDefault());
+  flashlightTouch.addEventListener('click', () => {
+    if (walking && nightMode) setFlashlight(!flashlight.visible);
+  });
   window.addEventListener('keydown', event => {
     if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
     if (!walking || event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.code === 'KeyM' && !event.repeat) { minimap.toggleView(); return; }
+    if (event.code === 'KeyF' && nightMode) {
+      event.preventDefault();
+      if (!event.repeat) setFlashlight(!flashlight.visible);
+      return;
+    }
     if (event.code === 'KeyE' && simulatorView) {
       event.preventDefault();
       if (!event.repeat) adventure.pulse(player);
