@@ -13,6 +13,7 @@ import type { AssetSettings } from './assets';
 import { makeColorGrade } from './color-grade';
 import { makeMinimap } from './minimap';
 import { makeAdventure } from './adventure';
+import { makeWalkInput, type WalkAction } from './walk-input';
 
 function element<T extends HTMLElement>(id: string) {
   return document.getElementById(id) as T;
@@ -399,7 +400,7 @@ async function init() {
   closeAssetPreview = () => assetPreview.setOpen(false);
   const isolateButton = element<HTMLButtonElement>('asset-isolate');
   isolateButton.addEventListener('click', () => {
-    if (walking || locking) pause();
+    if (input.walking || input.locking) pause();
     assetPreview.setOpen(!assetPreview.visible);
   });
   applyAssets = (assets, previewOnly) => {
@@ -431,7 +432,7 @@ async function init() {
     flashlightTouch.setAttribute('aria-pressed', String(active));
   }
   const player = { x: 0, z: 0, feet: 0 };
-  let yaw = 0, pitch = 0, stride = 0, lookAfter = 0;
+  let yaw = 0, pitch = 0, stride = 0;
   let simulatorView: (typeof player & { yaw: number; pitch: number; settingsOpen: boolean }) | undefined;
   const adventure = makeAdventure(
     element,
@@ -441,11 +442,10 @@ async function init() {
   scene.add(adventure.group);
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');
-  let walking = false, locking = false, hasWalked = false, dragMode = false, walkingWithPointerLock = false;
+  let hasWalked = false;
   mapToggle.addEventListener('click', () => {
-    if (walking) canvas.focus({ preventScroll: true });
+    if (input.walking) canvas.focus({ preventScroll: true });
   });
-  let drag: { id: number; x: number; y: number } | null = null;
   let detailDistance = 39;
   let reflectionSize = 960;
   let detailDirty = true;
@@ -454,8 +454,6 @@ async function init() {
   let previousTerrainX = Infinity, previousTerrainZ = Infinity;
   let previousShadowX = Infinity, previousShadowZ = Infinity;
   let previousBearing = -1;
-  const keys = new Set<string>();
-  const axis = (positive: string, negative: string) => Number(keys.has(positive)) - Number(keys.has(negative));
 
   function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number; feet?: number }) {
     player.x = viewpoint.x;
@@ -570,7 +568,6 @@ async function init() {
   };
 
   function walkingState(active: boolean) {
-    walking = active;
     app.classList.toggle('walking', active);
     reticle.hidden = !active || coarse.matches;
     touchControls.hidden = !active || !coarse.matches;
@@ -582,57 +579,54 @@ async function init() {
       showSettings(false);
       canvas.focus({ preventScroll: true });
     } else {
-      keys.clear();
-      drag = null;
       if (simulatorView) adventure.showMenu();
       else walkButton.lastChild!.textContent = hasWalked ? 'Hervat wandeling' : 'Begin de wandeling';
+      if (document.activeElement === canvas) walkButton.focus({ preventScroll: true });
     }
   }
 
-  function pause() {
-    locking = false;
-    walkingWithPointerLock = false;
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
-    walkButton.disabled = false;
-    adventurePlay.disabled = false;
-    walkingState(false);
-    if (document.activeElement === canvas) walkButton.focus({ preventScroll: true });
+  function look(yawChange: number, pitchChange: number) {
+    yaw -= yawChange;
+    pitch = THREE.MathUtils.clamp(pitch - pitchChange, -1.43, 1.43);
   }
 
-  function dragFallback() {
-    if (!locking) return;
-    locking = false;
-    dragMode = true;
-    walkButton.disabled = false;
-    adventurePlay.disabled = false;
-    walkingState(true);
-    message('Sleep met de muis om rond te kijken.');
+  function runWalkAction(action: WalkAction, repeat: boolean) {
+    switch (action) {
+      case 'map':
+        if (!repeat) minimap.toggleView();
+        return false;
+      case 'flashlight':
+        if (!nightMode) return false;
+        if (!repeat) setFlashlight(!flashlight.visible);
+        return true;
+      case 'pulse':
+        if (!simulatorView) return false;
+        if (!repeat) adventure.pulse(player);
+        return true;
+      case 'reset':
+        if (!simulatorView) spawn();
+        return false;
+    }
   }
 
+  const input = makeWalkInput({
+    canvas, coarse, look,
+    moveButtons: document.querySelectorAll<HTMLButtonElement>('[data-move]'),
+    onWalkingChange: walkingState,
+    onLockingChange(active) {
+      if (active) (simulatorView ? adventurePlay : walkButton).disabled = true;
+      else walkButton.disabled = adventurePlay.disabled = false;
+    },
+    onDragFallback: () => message('Sleep met de muis om rond te kijken.'),
+    onAction: runWalkAction,
+  });
+  const { pause } = input;
   function start(event: MouseEvent) {
-    if (!worldReady || walking || locking) return;
-    if (event.detail === 0) {
-      walkingState(true);
-      return;
-    }
-    if (coarse.matches || dragMode || !canvas.requestPointerLock) {
-      if (!coarse.matches) dragMode = true;
-      walkingState(true);
-      return;
-    }
-    locking = true;
-    (simulatorView ? adventurePlay : walkButton).disabled = true;
-    try {
-      const promise = canvas.requestPointerLock();
-      promise?.catch(dragFallback);
-      window.setTimeout(dragFallback, 1400);
-    } catch {
-      dragFallback();
-    }
+    if (worldReady) input.start(event);
   }
   walkButton.addEventListener('click', start);
   adventureEntry.addEventListener('click', () => {
-    if (!worldReady || walking || locking || simulatorView) return;
+    if (!worldReady || input.walking || input.locking || simulatorView) return;
     clearTimeout(noticeTimer);
     notice.hidden = true;
     simulatorView = { ...player, yaw, pitch, settingsOpen: !panel.hidden };
@@ -645,21 +639,20 @@ async function init() {
     apply();
   });
   adventurePlay.addEventListener('click', event => {
-    if (!worldReady || !simulatorView || walking || locking) return;
+    if (!worldReady || !simulatorView || input.walking || input.locking) return;
     if (adventure.phase !== 'playing') {
       spawn();
-      adventure.reset();
-      adventure.group.visible = true;
+      adventure.begin();
     }
     start(event);
   });
   adventureExit.addEventListener('click', () => {
-    if (!simulatorView || walking || locking) return;
+    if (!simulatorView || input.walking || input.locking) return;
     const previousView = simulatorView;
     simulatorView = undefined;
-    adventure.group.visible = false;
+    adventure.leave();
     app.classList.remove('adventure');
-    adventureMenu.hidden = element('adventure-map-key').hidden = adventureTouch.hidden = true;
+    element('adventure-map-key').hidden = adventureTouch.hidden = true;
     moveTo(previousView);
     showSettings(previousView.settingsOpen);
     apply();
@@ -672,18 +665,18 @@ async function init() {
     (document.activeElement === adventurePlay || adventurePlay.disabled ? adventureExit : adventurePlay).focus();
   });
   lakeButton.addEventListener('click', event => {
-    if (!worldReady || walking || locking) return;
+    if (!worldReady || input.walking || input.locking) return;
     moveTo(lake.viewpoint);
     start(event);
   });
   sunsetButton.addEventListener('click', event => {
-    if (!worldReady || walking || locking) return;
+    if (!worldReady || input.walking || input.locking) return;
     const { x, z, azimuth } = sunsetOverlook;
     moveTo({ x, z, yaw: Math.atan2(-Math.sin(azimuth),-Math.cos(azimuth)), pitch: -.028 });
     start(event);
   });
   towersButton.addEventListener('click', () => {
-    if (!worldReady || walking || locking) return;
+    if (!worldReady || input.walking || input.locking) return;
     towerDialog.showModal();
     element('tower-destinations').querySelector('button')?.focus();
   });
@@ -694,7 +687,7 @@ async function init() {
     button.addEventListener('click', event => {
       towerDialog.close();
       towersButton.blur();
-      if (!worldReady || walking || locking) return;
+      if (!worldReady || input.walking || input.locking) return;
       const distance = 5.1;
       const x = tower.x + Math.sin(tower.angle) * distance;
       const z = tower.z + Math.cos(tower.angle) * distance;
@@ -706,112 +699,36 @@ async function init() {
     element('tower-destinations').append(button);
   }
   element('stop-touch').addEventListener('click', pause);
-  document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === canvas) {
-      if (!locking) {
-        document.exitPointerLock();
-        return;
-      }
-      dragMode = false;
-      locking = false;
-      walkingWithPointerLock = true;
-      lookAfter = performance.now() + 110;
-      walkButton.disabled = false;
-      adventurePlay.disabled = false;
-      walkingState(true);
-    } else if (walkingWithPointerLock) pause();
-  });
-  document.addEventListener('pointerlockerror', dragFallback);
   element('help').addEventListener('click', () => {
-    if (walking) pause();
+    if (input.walking) pause();
     help.showModal();
   });
-  window.addEventListener('blur', () => keys.clear());
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && simulatorView && (walking || locking)) pause();
+    if (document.hidden && simulatorView && (input.walking || input.locking)) pause();
   });
-  canvas.addEventListener('blur', () => keys.clear());
   window.addEventListener('resize', resize);
   coarse.addEventListener('change', () => {
-    if (walking) pause();
+    if (input.walking) pause();
     app.classList.toggle('touch', coarse.matches);
   });
   app.classList.toggle('touch', coarse.matches);
-  const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
-  adventurePulse.addEventListener('pointerdown', event => event.preventDefault());
-  adventurePulse.addEventListener('click', () => {
-    if (walking && simulatorView) adventure.pulse(player);
-  });
-  flashlightTouch.addEventListener('pointerdown', event => event.preventDefault());
-  flashlightTouch.addEventListener('click', () => {
-    if (walking && nightMode) setFlashlight(!flashlight.visible);
-  });
-  window.addEventListener('keydown', event => {
-    if (event.code === 'Escape' && walking && document.pointerLockElement !== canvas) { pause(); return; }
-    if (!walking || event.target !== canvas || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.code === 'KeyM' && !event.repeat) { minimap.toggleView(); return; }
-    if (event.code === 'KeyF' && nightMode) {
-      event.preventDefault();
-      if (!event.repeat) setFlashlight(!flashlight.visible);
-      return;
-    }
-    if (event.code === 'KeyE' && simulatorView) {
-      event.preventDefault();
-      if (!event.repeat) adventure.pulse(player);
-      return;
-    }
-    if (event.code === 'KeyR' && !simulatorView) { spawn(); return; }
-    if (walkKeys.has(event.code)) {
-      keys.add(event.code);
-      event.preventDefault();
-    }
-  });
-  window.addEventListener('keyup', e => keys.delete(e.code));
-  function look(yawChange: number, pitchChange: number) {
-    yaw -= yawChange;
-    pitch = THREE.MathUtils.clamp(pitch - pitchChange, -1.43, 1.43);
-  }
-  document.addEventListener('mousemove', e => {
-    if (document.pointerLockElement === canvas && walking && performance.now() > lookAfter) {
-      look(e.movementX * .0022, e.movementY * .0022);
-    }
-  });
-  canvas.addEventListener('pointerdown', e => {
-    if (!walking || document.pointerLockElement === canvas || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (!drag || drag.id !== e.pointerId) return;
-    look((e.clientX - drag.x) * .0039, (e.clientY - drag.y) * .0039);
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-  });
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    canvas.addEventListener(event, e => { if (drag?.id === e.pointerId) drag = null; });
-  }
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
-    const code = button.dataset.move!;
-    button.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      button.setPointerCapture(e.pointerId);
-      keys.add(code);
+  for (const [button, action] of [[adventurePulse, 'pulse'], [flashlightTouch, 'flashlight']] as const) {
+    button.addEventListener('pointerdown', event => event.preventDefault());
+    button.addEventListener('click', () => {
+      if (input.walking) runWalkAction(action, false);
     });
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      button.addEventListener(event, () => keys.delete(code));
-    }
   }
 
   function updateCamera(delta: number, elapsed: number) {
-    if (walking) {
-      look(axis('ArrowRight', 'ArrowLeft') * Math.PI / 2 * delta, axis('ArrowDown', 'ArrowUp') * 1.2 * delta);
+    if (input.walking) {
+      look(input.turn * Math.PI / 2 * delta, input.tilt * 1.2 * delta);
     }
-    const forward = axis('KeyW', 'KeyS');
-    const side = axis('KeyD', 'KeyA');
-    const active = walking && Boolean(forward || side);
+    const forward = input.forward;
+    const side = input.side;
+    const active = input.walking && Boolean(forward || side);
     let moved = false;
     if (active) {
-      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5.6 : 2.65) / Math.hypot(forward, side);
+      const speed = (input.sprinting ? 5.6 : 2.65) / Math.hypot(forward, side);
       const dx = (side * Math.cos(yaw) - forward * Math.sin(yaw)) * speed * delta;
       const dz = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) * speed * delta;
       const edge = WORLD_SIZE / 2 - 2;
@@ -839,7 +756,7 @@ async function init() {
     const eye = player.feet + 1.69 + bob;
     camera.position.set(player.x, THREE.MathUtils.damp(camera.position.y, eye, 13, delta), player.z);
     camera.rotation.set(pitch, yaw, 0);
-    if (walking && simulatorView) {
+    if (input.walking && simulatorView) {
       adventure.update(player, yaw, delta, elapsed);
       if (adventure.phase !== 'playing') pause();
     }

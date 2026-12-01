@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { birchNames, type BirchKind } from './tree-types';
+import { birchNames, treeKinds } from './tree-types';
 
 const labels = {
   spruce: 'Spar', pine: 'Den', ...birchNames, fern: 'Varen', bilberry: 'Bosbessenstruik', grass: 'Gras',
@@ -8,8 +8,8 @@ const labels = {
   stone: 'Steen', boulder: 'Zwerfkei', dock: 'Steiger', tower: 'Jachttoren', soil: 'Bosbodem', sky: 'Lucht', lake: 'Meer',
 };
 type Model = keyof typeof labels;
-const trees: Model[] = ['spruce', 'pine', ...Object.keys(birchNames) as BirchKind[]];
-const modelsByGroup: Record<string, Model[]> = {
+const trees: readonly Model[] = treeKinds;
+const modelsByGroup: Record<string, readonly Model[]> = {
   lucht: ['sky'], bomen: trees, takken: trees, blad: [...trees, 'litter'],
   ondergroei: ['fern', 'bilberry', 'grass', 'moss', 'reed'], rotsen: ['stone', 'boulder'],
   bosbodem: ['soil', 'mushroom', 'reed'], water: ['lake'], houtwerk: ['dock', 'tower'],

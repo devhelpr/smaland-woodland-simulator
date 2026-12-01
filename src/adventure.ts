@@ -93,7 +93,7 @@ export function makeAdventure(
   place(beacon, home.x, home.z);
   for (const shard of shards) place(shard.root, shard.x, shard.z);
 
-  function reset() {
+  function begin() {
     phase = 'playing';
     shardCount = score = age = charge = invulnerable = flash = storyUntil = 0;
     health = maxHealth;
@@ -114,6 +114,7 @@ export function makeAdventure(
     flame.material = models.deadLight;
     damageFlash.hidden = ring.visible = false;
     updateTarget();
+    group.visible = true;
   }
 
   function updateTarget() {
@@ -318,8 +319,13 @@ export function makeAdventure(
     showMenu();
   }
 
+  function leave() {
+    group.visible = false;
+    menu.hidden = true;
+  }
+
   return {
-    group, enter, reset, update, pulse, showMenu, showPlay,
+    group, enter, begin, leave, update, pulse, showMenu, showPlay,
     get phase() { return phase; },
     get marker(): AdventureMarker | undefined { return group.visible ? target() : undefined; },
   };

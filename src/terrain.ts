@@ -22,26 +22,45 @@ export function randomFrom(seed: number) {
 }
 
 export const noise = createNoise2D(randomFrom(1268));
-export const pathX = (z: number) => 3.8 * Math.sin((z - 4) * .063) + 2.8 * Math.sin(z * .117)
-  + THREE.MathUtils.smoothstep(Math.abs(z), 45, 95) * (16 * Math.sin(z * .020) + 8 * Math.sin(z * .039));
+
+// CPU queries and GLSL evaluate the same shape parameters in their own execution paths.
+type Wave = readonly [amplitude: number, frequency: number];
+const wave = (value: number, [amplitude, frequency]: Wave, phase = 0) =>
+  amplitude * Math.sin(value * frequency + phase);
+const glslFloat = (value: number) => Number.isInteger(value) ? `${value}.0` : String(value);
+const glslWave = (value: string, [amplitude, frequency]: Wave, phase?: string) =>
+  `${glslFloat(amplitude)} * sin(${value} * ${glslFloat(frequency)}${phase ? ` + (${phase})` : ''})`;
+
+const trail = {
+  shift: 4, localA: [3.8, .063], localB: [2.8, .117],
+  outerStart: 45, outerEnd: 95, outerA: [16, .020], outerB: [8, .039],
+  branchOffset: .28,
+} as const;
+export const pathX = (z: number) => wave(z - trail.shift, trail.localA) + wave(z, trail.localB)
+  + THREE.MathUtils.smoothstep(Math.abs(z), trail.outerStart, trail.outerEnd)
+    * (wave(z, trail.outerA) + wave(z, trail.outerB));
 
 export const bridge = { x: pathX(50), z: 50, width: 2.35, length: 5.8, rise: .34 };
 const westLakeX = -27;
 const eastLakeX = 47;
-const riverBend = (x: number) => THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), 2.5, 8);
+const river = {
+  bendStart: 2.5, bendEnd: 8, centerA: [-6, .095], centerB: [2, .22],
+  baseWidth: 1.65, widthA: [.42, .27], widthB: [.24, .61], widthC: [.11, 1.23],
+  sideB: 1.35, sideC: -.8, depth: 1.35, shallow: .24, deep: .76,
+} as const;
+const riverBend = (x: number) => THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), river.bendStart, river.bendEnd);
 const riverZ = (x: number) => {
   const dx = x - bridge.x;
-  return bridge.z + riverBend(x) * (-6 * Math.sin(dx * .095) + 2 * Math.sin(dx * .22));
+  return bridge.z + riverBend(x) * (wave(dx, river.centerA) + wave(dx, river.centerB));
 };
-const riverHalfWidth = (x: number, side: number) => 1.65 + riverBend(x) * (
-  .42 * Math.sin(x * .27) + .24 * Math.sin(x * .61 + side * 1.35) + .11 * Math.sin(x * 1.23 - side * .8)
+const riverHalfWidth = (x: number, side: number) => river.baseWidth + riverBend(x) * (
+  wave(x, river.widthA) + wave(x, river.widthB, side * river.sideB) + wave(x, river.widthC, side * river.sideC)
 );
 const smallLakes = [
   { x: westLakeX, z: riverZ(westLakeX), radiusX: 8.2, radiusZ: 6.0 },
   { x: eastLakeX, z: riverZ(eastLakeX), radiusX: 10.6, radiusZ: 7.2 },
 ];
 export const riverBounds = { left: -61, right: 81, north: 24, south: 85 };
-const riverDepth = 1.35;
 
 type Point = readonly [number, number];
 const lineTo = (z: number): Point => [pathX(z), z];
@@ -73,21 +92,30 @@ export function pathDistance(x: number, z: number) {
     const along = THREE.MathUtils.clamp((localX * segment.dx + localZ * segment.dz) / segment.lengthSquared, 0, 1);
     branchSquared = Math.min(branchSquared, (localX - segment.dx*along)**2 + (localZ - segment.dz*along)**2);
   }
-  return Math.min(main, Math.sqrt(branchSquared) + .28);
+  return Math.min(main, Math.sqrt(branchSquared) + trail.branchOffset);
 }
 
+const trailGLSL = `${glslWave(`(p.y - ${glslFloat(trail.shift)})`, trail.localA)} + ${glslWave('p.y', trail.localB)}
+  + smoothstep(${glslFloat(trail.outerStart)}, ${glslFloat(trail.outerEnd)}, abs(p.y))
+    * (${glslWave('p.y', trail.outerA)} + ${glslWave('p.y', trail.outerB)})`;
 const branchGLSL = segments.map(({x,z,dx,dz}) =>
   `distanceToTrail(p - vec2(${x.toFixed(5)},${z.toFixed(5)}),vec2(${dx.toFixed(5)},${dz.toFixed(5)}))`)
   .reduce((a,b) => `min(${a},${b})`);
 
+const basinFadeStart = 1.6;
+const basinFadeEnd = 2.4;
+const basinWaves = [
+  [[.097, 3], .4], [[.065, 5], -1.7], [[.023, 8], .6], [[.024, 13], -1.1], [[.013, 21], 2.4],
+] as const;
+
 function basinRatio(x: number, z: number, basin: typeof smallLakes[number]) {
   const nx = (x - basin.x) / basin.radiusX, nz = (z - basin.z) / basin.radiusZ;
   const radius = Math.hypot(nx, nz);
-  if (radius > 2.4) return radius;
+  if (radius > basinFadeEnd) return radius;
   const angle = Math.atan2(nz, nx);
-  const outline = 1 + Math.sin(angle * 3 + .4) * .097 + Math.sin(angle * 5 - 1.7) * .065
-    + Math.sin(angle * 8 + .6) * .023 + Math.sin(angle * 13 - 1.1) * .024 + Math.sin(angle * 21 + 2.4) * .013;
-  return radius / THREE.MathUtils.lerp(outline, 1, THREE.MathUtils.smoothstep(radius, 1.6, 2.4));
+  let outline = 1;
+  for (const [shape, phase] of basinWaves) outline += wave(angle, shape, phase);
+  return radius / THREE.MathUtils.lerp(outline, 1, THREE.MathUtils.smoothstep(radius, basinFadeStart, basinFadeEnd));
 }
 
 export const lakeRatio = (x: number, z: number) => basinRatio(x, z, lake);
@@ -116,11 +144,10 @@ export const waterGLSL = `
 float basinRatio(vec2 point, vec2 center, vec2 radii) {
   vec2 offset = (point - center) / radii;
   float radius = length(offset);
-  if (radius > 2.4) return radius;
+  if (radius > ${glslFloat(basinFadeEnd)}) return radius;
   float angle = atan(offset.y, offset.x + 1e-6);
-  float outline = 1.0 + sin(angle*3.0+.4)*.097 + sin(angle*5.0-1.7)*.065
-    + sin(angle*8.0+.6)*.023 + sin(angle*13.0-1.1)*.024 + sin(angle*21.0+2.4)*.013;
-  return radius / mix(outline, 1.0, smoothstep(1.6, 2.4, radius));
+  float outline = 1.0 + ${basinWaves.map(([shape, phase]) => glslWave('angle', shape, glslFloat(phase))).join(' + ')};
+  return radius / mix(outline, 1.0, smoothstep(${glslFloat(basinFadeStart)}, ${glslFloat(basinFadeEnd)}, radius));
 }
 float lakeRatio(vec2 point) {
   return ${basinGLSL(lake)};
@@ -131,19 +158,21 @@ float riverRatio(vec2 point) {
   float channel = 1000.0;
   if (point.x >= ${westLakeX}.0 && point.x <= ${eastLakeX}.0) {
     float dx = point.x - ${bridge.x.toFixed(6)};
-    float bend = smoothstep(2.5, 8.0, abs(dx));
-    float center = ${bridge.z}.0 + bend * (-6.0 * sin(dx * .095) + 2.0 * sin(dx * .22));
+    float bend = smoothstep(${glslFloat(river.bendStart)}, ${glslFloat(river.bendEnd)}, abs(dx));
+    float center = ${glslFloat(bridge.z)} + bend * (${glslWave('dx', river.centerA)} + ${glslWave('dx', river.centerB)});
     float offset = point.y - center;
     float side = sign(offset);
-    float width = 1.65 + bend * (.42 * sin(point.x * .27)
-      + .24 * sin(point.x * .61 + side * 1.35) + .11 * sin(point.x * 1.23 - side * .8));
+    float width = ${glslFloat(river.baseWidth)} + bend * (${glslWave('point.x', river.widthA)}
+      + ${glslWave('point.x', river.widthB, `side * ${glslFloat(river.sideB)}`)}
+      + ${glslWave('point.x', river.widthC, `side * ${glslFloat(river.sideC)}`)});
     channel = abs(offset) / width;
   }
   return min(channel, min(${basinGLSL(smallLakes[0])}, ${basinGLSL(smallLakes[1])}));
 }
 float waterDepth(vec2 point) {
   float channel = max(0.0, 1.0 - riverRatio(point));
-  return max((1.0 - lakeRatio(point)) * ${lake.depth}, channel * (.24 + .76 * channel) * ${riverDepth});
+  return max((1.0 - lakeRatio(point)) * ${glslFloat(lake.depth)},
+    channel * (${glslFloat(river.shallow)} + ${glslFloat(river.deep)} * channel) * ${glslFloat(river.depth)});
 }
 `;
 export const moisture = (x: number, z: number) => noise(x * .044 + 18, z * .044 + 2) * .5 + .5;
@@ -165,7 +194,7 @@ export function heightAt(x: number, z: number) {
   const bankDistance = riverShore(x, z, true);
   if (bankDistance < 0) {
     const channel = 1 - riverShore(x, z);
-    return lake.level - channel * (.24 + .76 * channel) * riverDepth;
+    return lake.level - channel * (river.shallow + river.deep * channel) * river.depth;
   }
   if (bankDistance < 19) {
     const approach = (1 - THREE.MathUtils.smoothstep(trailDistance, 1.05, 2.2))
@@ -261,9 +290,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float patches = surfaceNoise(p * .61 + vec2(17.4, 8.3));
         float litter = surfaceNoise(p * 2.4 + vec2(5.2, 14.7));
         float mossPattern = habitat.a * .67 + patches * .23 + litter * .10;
-        float trail = 3.8 * sin((p.y - 4.0)*.063) + 2.8 * sin(p.y*.117)
-          + smoothstep(45.0,95.0,abs(p.y)) * (16.0*sin(p.y*.020) + 8.0*sin(p.y*.039));
-        float pathEdge = min(abs(p.x - trail), sqrt(${branchGLSL}) + .28);
+        float trail = ${trailGLSL};
+        float pathEdge = min(abs(p.x - trail), sqrt(${branchGLSL}) + ${glslFloat(trail.branchOffset)});
         float edge = pathEdge + .87*(patches-.5) + .43*(litter-.5);
         float tread = 1.0 - smoothstep(.34, 1.03, edge + .13*damp);
         float verge = 1.0 - smoothstep(.84, 1.75, edge);

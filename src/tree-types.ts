@@ -7,6 +7,7 @@ export const birchNames = {
 
 export type BirchKind = keyof typeof birchNames;
 export type TreeKind = 'spruce' | 'pine' | BirchKind;
+export const treeKinds: readonly TreeKind[] = ['spruce', 'pine', ...Object.keys(birchNames) as BirchKind[]];
 
 export function isBirch(kind: string): kind is BirchKind {
   return Object.hasOwn(birchNames, kind);
