@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, moisture, noise, waterRatio, WORLD_SIZE } from './terrain';
+import { heightAt, moisture, noise, waterRatio, WORLD_SIZE } from '../world/terrain';
 
 const halfWorld = WORLD_SIZE / 2;
 const spacing = 1.5;

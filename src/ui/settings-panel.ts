@@ -1,0 +1,106 @@
+import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting } from '../rendering/weather';
+import { element } from './dom';
+
+const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; label: string; min: number; max: number; suffix: string }[] = [
+  { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 0, max: 75, suffix: '°' },
+  { key: 'light', section: 'sky', label: 'Direct zonlicht', min: 0, max: 100, suffix: '%' },
+  { key: 'sunGlow', section: 'sky', label: 'Zonnegloed', min: 0, max: 100, suffix: '%' },
+  { key: 'upperDarkness', section: 'sky', label: 'Donkerte bovenlucht', min: 0, max: 100, suffix: '%' },
+  { key: 'horizonWarmth', section: 'sky', label: 'Oranje horizon', min: 0, max: 100, suffix: '%' },
+  { key: 'turbidity', section: 'sky', label: 'Luchtwaas (turbiditeit)', min: 1, max: 10, suffix: '' },
+  { key: 'fog', section: 'weather', label: 'Mist', min: 0, max: 100, suffix: '%' },
+  { key: 'clouds', section: 'weather', label: 'Wolken', min: 0, max: 100, suffix: '%' },
+  { key: 'wind', section: 'weather', label: 'Wind', min: 0, max: 100, suffix: '%' },
+  { key: 'trees', section: 'land', label: 'Boomdichtheid', min: 12, max: 100, suffix: '%' },
+  { key: 'moss', section: 'land', label: 'Mosbedekking', min: 0, max: 100, suffix: '%' },
+  { key: 'plants', section: 'land', label: 'Onderbegroeiing', min: 0, max: 100, suffix: '%' },
+  { key: 'saturation', section: 'color', label: 'Verzadiging', min: 0, max: 200, suffix: '%' },
+  { key: 'vibrance', section: 'color', label: 'Vibrance', min: -100, max: 100, suffix: '%' },
+];
+
+export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQualityChange: (quality: Quality) => void) {
+  const qualitySelect = element<HTMLSelectElement>('quality');
+  const nightButton = element<HTMLButtonElement>('night-mode');
+  const flashlightHint = element('flashlight-hint');
+  const flashlightTouch = element('flashlight-touch');
+  const sunsetButton = element<HTMLButtonElement>('sunset-view');
+  const sharedColorFilter = { ...defaultColorFilter };
+  const config = { ...defaults };
+  let preset: Preset = 'morning';
+  let selectedPreset: Preset | null = preset;
+  let nightMode = false;
+
+  const inputs = new Map<Setting, { input: HTMLInputElement; output: HTMLOutputElement }>();
+  const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-preset]')];
+
+  for (const { key, section, label, min, max } of fields) {
+    const row = document.createElement('div');
+    row.className = 'setting';
+    row.innerHTML = `<label for="setting-${key}">${label}</label><output for="setting-${key}"></output>
+      <input type="range" id="setting-${key}" min="${min}" max="${max}" step="1">`;
+    const input = row.querySelector('input')!;
+    const output = row.querySelector('output')!;
+    inputs.set(key, { input, output });
+    element(`${section}-settings`).append(row);
+    input.addEventListener('input', () => {
+      config[key] = input.valueAsNumber;
+      if (section === 'sky' || section === 'weather') selectedPreset = null;
+      if (key === 'saturation' || key === 'vibrance') {
+        if (weather[preset].colorFilter) selectedPreset = null;
+        else sharedColorFilter[key] = config[key];
+      }
+      sync();
+      onChange(key);
+    });
+  }
+
+  function sync() {
+    for (const { key, section, min, max, suffix } of fields) {
+      const { input, output } = inputs.get(key)!;
+      input.disabled = nightMode && (section === 'sky' || key === 'clouds');
+      input.value = String(config[key]);
+      input.style.setProperty('--fill', `${(config[key] - min) * 100 / (max - min)}%`);
+      output.value = `${config[key]}${suffix}`;
+    }
+    for (const button of presetButtons) button.setAttribute('aria-pressed', String(!nightMode && button.dataset.preset === selectedPreset));
+    nightButton.setAttribute('aria-pressed', String(nightMode));
+    flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
+    sunsetButton.hidden = nightMode || (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
+  }
+  sync();
+
+  nightButton.addEventListener('click', () => {
+    nightMode = !nightMode;
+    sync();
+    onChange();
+  });
+  for (const button of presetButtons) {
+    button.addEventListener('click', () => {
+      nightMode = false;
+      preset = button.dataset.preset as Preset;
+      selectedPreset = preset;
+      const { settings, colorFilter } = weather[preset];
+      Object.assign(config, settings, colorFilter ?? sharedColorFilter);
+      sync();
+      onChange();
+    });
+  }
+  qualitySelect.addEventListener('change', () => onQualityChange(qualitySelect.value as Quality));
+  element('reset').addEventListener('click', () => {
+    nightMode = false;
+    preset = selectedPreset = 'morning';
+    Object.assign(config, defaults);
+    Object.assign(sharedColorFilter, defaultColorFilter);
+    qualitySelect.value = 'balanced';
+    sync();
+    onQualityChange(qualitySelect.value as Quality);
+    onChange();
+  });
+
+  return {
+    config,
+    get preset() { return preset; },
+    get nightMode() { return nightMode; },
+    get quality() { return qualitySelect.value as Quality; },
+  };
+}

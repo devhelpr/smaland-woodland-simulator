@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { birchNames, treeKinds } from './tree-types';
+import { birchNames, treeKinds } from '../vegetation/tree-types';
 
 const labels = {
   spruce: 'Spar', pine: 'Den', ...birchNames, fern: 'Varen', bilberry: 'Bosbessenstruik', grass: 'Gras',

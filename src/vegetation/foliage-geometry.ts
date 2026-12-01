@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { randomFrom } from './terrain';
+import { randomFrom } from '../world/terrain';
 import type { TreeKind } from './tree-types';
 import type { Curve } from './tree-wood';
 

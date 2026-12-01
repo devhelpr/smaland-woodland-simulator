@@ -1,7 +1,7 @@
 import {
   assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, isAssetVersion, readAssetFile,
   readAssetValues, sameAssets, singleAssetFormat, treeGeometryKeys, type AssetSettings, type AssetSet,
-} from './assets';
+} from './settings';
 
 const storageKey = 'smaland.asset-editor.v1';
 const draftKey = storageKey + '.draft';

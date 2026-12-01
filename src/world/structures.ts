@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AssetSettings } from './assets';
+import type { AssetSettings } from '../assets/settings';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dock, towers } from './landmarks';
 import { bridge, heightAt, lake, noise, randomFrom, waterRatio } from './terrain';

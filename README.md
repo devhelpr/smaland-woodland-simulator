@@ -50,6 +50,8 @@ Geef de huidige instellingen een naam en klik op **Opslaan**. Via de setkiezer l
 
 ## Opbouw
 
+`src/main.ts` start de simulator en verbindt de modules. `src/world/` bouwt het landschap, `src/vegetation/` beheert begroeiing en modellen en `src/rendering/` verzorgt beeld, licht en weer. De bediening en het avontuur staan in `src/gameplay/`, de asseteditor in `src/assets/` en de interface in `src/ui/`.
+
 Three.js rendert het terrein en de vegetatie met WebGL 2. De bodemmateriaalshader mengt aangestampte aarde, naaldstrooisel, mos en steen op basis van afstand tot het pad, helling en bodemvocht. Langs de paden liggen kleine, in het terrein verzonken steentjes. Bomen, rotsen en planten gebruiken GPU-instancing. Dicht bij de camera hebben kronen en ondergroei gebogen bladeren, naalden met een doorsnede en afzonderlijke stengels. Op afstand gebruikt de simulator lichtere, getextureerde modellen. De losse assetpreview toont de detailmodellen.
 
 De zon en heldere lucht gebruiken het Hošek–Wilkie-model, zoals toegepast in Zhangs onderzoek naar zonsopkomst en zonsondergang. De RGB-luchtcoëfficiënten en de tabel voor direct zonlicht komen uit versie 1.4a van het model. De zonneschijf wordt bij de horizon afgeplat met de standaardatmosfeerbenadering van Bennett. [Zhang (2015)](https://userpages.cs.umbc.edu/olano/papers/theses/Zhang2015.pdf) · [Hošek–Wilkie, model en broncode](https://cgg.mff.cuni.cz/projects/SkylightModelling/) · [Wyman, Sloan en Shirley, kleurconversie](https://jcgt.org/published/0002/02/01/) · [BSD-licentie](public/licenses/hosek-wilkie.txt).

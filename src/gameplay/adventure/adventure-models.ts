@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeAdventureMaterials, type AdventureSurfaces } from './adventure-materials';
-import { randomFrom } from './terrain';
+import { randomFrom } from '../../world/terrain';
 
 type Point = [number, number, number];
 const circle = Math.PI * 2;

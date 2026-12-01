@@ -1,8 +1,8 @@
 import { MathUtils } from 'three';
-import type { Habitat } from './habitat';
-import { dock, erratics, towers } from './landmarks';
-import { bridge, heightAt, noise, pathDistance, waterRatio, WORLD_SIZE } from './terrain';
-import type { AdventureMarker } from './adventure';
+import type { Habitat } from '../vegetation/habitat';
+import { dock, erratics, towers } from '../world/landmarks';
+import { bridge, heightAt, noise, pathDistance, waterRatio, WORLD_SIZE } from '../world/terrain';
+import type { AdventureMarker } from './adventure/adventure';
 
 const halfWorld = WORLD_SIZE / 2;
 const rasterSize = 608;

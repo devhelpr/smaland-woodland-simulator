@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { branchGeometryKeys, defaultAssets, foliageGeometryKeys, placementScaleLimits, type AssetSettings } from './assets';
-import { makeInstanceScale, previewInstance, refreshInstanceBounds } from './asset-scales';
+import { branchGeometryKeys, defaultAssets, foliageGeometryKeys, placementScaleLimits, type AssetSettings } from '../assets/settings';
+import { makeInstanceScale, previewInstance, refreshInstanceBounds } from '../assets/asset-scales';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, waterRatio, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from './terrain';
-import { erratics, sunsetOverlook } from './landmarks';
+import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, waterRatio, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from '../world/terrain';
+import { erratics, sunsetOverlook } from '../world/landmarks';
 import { bakeCrownAtlas, makeCrownFoliage, solidPlantGeometry, type PlantKind } from './foliage-geometry';
 import { makeTreeWood, type Curve } from './tree-wood';
 import { makeHabitat } from './habitat';

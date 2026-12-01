@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { makeLake } from '../rendering/lake';
+import { makeForestFloor } from '../vegetation/forest-floor';
+import { birchTexture, makeVegetation } from '../vegetation/vegetation';
+import { makeStructures } from './structures';
+import { configureTexture, makeTerrain, surfaceTexture, terrainMaterial, type SurfaceMaps } from './terrain';
+
+export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.Color,
+  progress: (value: number, stage?: string) => void, waitForPaint: () => Promise<void>) {
+  progress(0, 'Materialen laden…');
+  const materials = new THREE.LoadingManager();
+  materials.onProgress = (_url, loaded, total) => progress(Math.round(60 * loaded / total));
+  const loader = new THREE.TextureLoader(materials);
+  const asset = async (name: string, color: boolean, fallback: () => THREE.Texture) => {
+    try {
+      return configureTexture(await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`), color);
+    } catch (error) {
+      console.warn(`Materiaal ${name} kon niet worden geladen.`, error);
+      return fallback();
+    }
+  };
+  const solidMap = (rgb: [number, number, number]) => {
+    const data = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1);
+    data.needsUpdate = true;
+    return configureTexture(data, false);
+  };
+  const neutralNormal = () => solidMap([128, 128, 255]);
+  const neutralRoughness = () => solidMap([230, 230, 230]);
+  const loadSurface = async (name: string, fallback: () => THREE.Texture): Promise<SurfaceMaps> => {
+    const [color, normal, roughness] = await Promise.all([
+      asset(name, true, fallback),
+      asset(`${name}-normal`, false, neutralNormal),
+      asset(`${name}-rough`, false, neutralRoughness),
+    ]);
+    return { color, normal, roughness };
+  };
+  const [floor, moss, rock, birch, bark, barkNormal, featherMoss] = await Promise.all([
+    loadSurface('floor', () => surfaceTexture('floor')),
+    loadSurface('moss', () => surfaceTexture('moss')),
+    loadSurface('rock', () => surfaceTexture('rock')),
+    loadSurface('birch', birchTexture),
+    asset('bark', true, () => surfaceTexture('floor')),
+    asset('bark-normal', false, neutralNormal),
+    asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
+  ]);
+  progress(65, 'Bomen en ondergroei opbouwen…');
+  await waitForPaint();
+  const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 } };
+  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
+  const forestFloor = makeForestFloor();
+  progress(80, 'Landschap opbouwen…');
+  await waitForPaint();
+  const water = makeLake(uniforms, sunDirection, sunColor, true);
+  const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock, forest.habitat);
+  const terrain = makeTerrain(ground.material);
+  const structures = makeStructures(bark,barkNormal);
+
+  return { uniforms, forest, forestFloor, water, ground, terrain, structures, adventureSurfaces: { rock, moss, bark, barkNormal, featherMoss } };
+}

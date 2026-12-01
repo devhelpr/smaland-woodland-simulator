@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { randomFrom, type SurfaceMaps } from './terrain';
+import { randomFrom, type SurfaceMaps } from '../../world/terrain';
 
 export type AdventureSurfaces = {
   rock: SurfaceMaps;

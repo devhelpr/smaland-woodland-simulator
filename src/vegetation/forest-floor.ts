@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { defaultAssets, type AssetSettings } from './assets';
-import { makeInstanceScale, previewInstance } from './asset-scales';
-import { heightAt, lake, moisture, noise, pathDistance, pathX, randomFrom, riverBounds, waterRatio, WORLD_SIZE } from './terrain';
+import { defaultAssets, type AssetSettings } from '../assets/settings';
+import { makeInstanceScale, previewInstance } from '../assets/asset-scales';
+import { heightAt, lake, moisture, noise, pathDistance, pathX, randomFrom, riverBounds, waterRatio, WORLD_SIZE } from '../world/terrain';
 
 type Detail = { x: number; z: number; size: number; angle: number; tone: THREE.Color; rank: number };
 

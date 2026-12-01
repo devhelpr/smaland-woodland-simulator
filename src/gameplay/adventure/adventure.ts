@@ -1,7 +1,7 @@
 import { MathUtils } from 'three';
 import { makeAdventureModels } from './adventure-models';
 import type { AdventureSurfaces } from './adventure-materials';
-import { heightAt, pathX, SPAWN_Z } from './terrain';
+import { heightAt, pathX, SPAWN_Z } from '../../world/terrain';
 
 type Point = { x: number; z: number };
 type Player = Point & { feet: number };

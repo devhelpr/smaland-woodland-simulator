@@ -1,5 +1,5 @@
-import { erratics, sunsetOverlook, towers } from './landmarks';
-import { heightAt, moisture, noise, pathDistance, randomFrom, waterRatio, WORLD_SIZE } from './terrain';
+import { erratics, sunsetOverlook, towers } from '../world/landmarks';
+import { heightAt, moisture, noise, pathDistance, randomFrom, waterRatio, WORLD_SIZE } from '../world/terrain';
 import { treeKinds } from './tree-types';
 
 export type Specimen = { x: number; z: number; y: number; size: number; width: number; rotation: number; tone: number; rank: number };

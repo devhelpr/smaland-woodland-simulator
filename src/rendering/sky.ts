@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { AssetSettings } from './assets';
-import { surfaceNoiseGLSL } from './terrain';
+import type { AssetSettings } from '../assets/settings';
+import { surfaceNoiseGLSL } from '../world/terrain';
 import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
 

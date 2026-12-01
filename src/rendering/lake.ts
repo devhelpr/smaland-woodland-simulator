@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { AssetSettings } from './assets';
+import type { AssetSettings } from '../assets/settings';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lake, riverBounds, surfaceNoiseGLSL, waterGLSL, type MaterialSettings } from './terrain';
+import { lake, riverBounds, surfaceNoiseGLSL, waterGLSL, type MaterialSettings } from '../world/terrain';
 
 const waterShader = {
   name: 'ForestLake',

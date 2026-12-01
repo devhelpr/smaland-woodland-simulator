@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { AssetSettings } from './assets';
-import type { Habitat } from './habitat';
+import type { AssetSettings } from '../assets/settings';
+import type { Habitat } from '../vegetation/habitat';
 import { createNoise2D } from 'simplex-noise';
 import { dock } from './landmarks';
 
