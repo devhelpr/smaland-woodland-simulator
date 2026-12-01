@@ -106,6 +106,8 @@ function reedGeometry() {
 
 export function makeForestFloor() {
   const group = new THREE.Group();
+  const groundDetails = new THREE.Group();
+  group.add(groundDetails);
   const rng = randomFrom(16823);
   const makeDetail = (x: number, z: number, size: number, tone: THREE.Color, rank = rng()) => ({
     x, z, size, tone, rank, angle: rng() * Math.PI*2,
@@ -137,7 +139,7 @@ export function makeForestFloor() {
     scatter(mushroomGeometry('cap', i), capMaterial, entries),
     scatter(mushroomGeometry('stem', i), stemMaterial, entries),
   ]);
-  group.add(...fungi);
+  groundDetails.add(...fungi);
 
   const straw = new THREE.Color('#e3d49f'), dry = new THREE.Color('#b6a278');
   const reeds: Detail[] = [];
@@ -175,7 +177,7 @@ export function makeForestFloor() {
   }
   const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .9 });
   const leafMesh = scatter(leafGeometry(), litterMaterial, litter);
-  group.add(leafMesh);
+  groundDetails.add(leafMesh);
   const scaleFungi = fungi.map(makeInstanceScale);
   const scaleReeds = makeInstanceScale(reedMesh);
   const scaleLitter = makeInstanceScale(leafMesh);
@@ -188,6 +190,9 @@ export function makeForestFloor() {
 
   return {
     group,
+    setWinter(enabled: boolean) {
+      groundDetails.visible = !enabled;
+    },
     preview(id: string) {
       if (id === 'reed') return previewInstance(reedMesh, appearance.reedWidth / 100, appearance.reedHeight / 100);
       if (id === 'litter') return previewInstance(leafMesh, appearance.litterSize / 100);
