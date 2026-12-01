@@ -242,6 +242,20 @@ float surfaceNoise(vec2 p) {
 }
 `;
 
+export const snowReliefGLSL = `
+// Return a height sample and its gradient in texture space.
+vec3 snowRelief(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 blend = f * f * (3.0 - 2.0 * f);
+  float a = hashSurface(i);
+  float b = hashSurface(i + vec2(1.0, 0.0));
+  float c = hashSurface(i + vec2(0.0, 1.0));
+  float d = hashSurface(i + 1.0);
+  vec2 slope = 6.0 * f * (1.0 - f) * vec2(mix(b-a, d-c, blend.y), mix(c-a, d-b, blend.x));
+  return vec3(slope, mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y));
+}
+`;
+
 export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: SurfaceMaps, habitat: Habitat) {
   const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
   const appearance = {
@@ -271,17 +285,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform sampler2D stoneNormalTex, stoneRoughTex;
         ${surfaceNoiseGLSL}
         ${waterGLSL}
-        // Return a height sample and its gradient in texture space.
-        vec3 snowRelief(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          vec2 blend = f * f * (3.0 - 2.0 * f);
-          float a = hashSurface(i);
-          float b = hashSurface(i + vec2(1.0, 0.0));
-          float c = hashSurface(i + vec2(0.0, 1.0));
-          float d = hashSurface(i + 1.0);
-          vec2 slope = 6.0 * f * (1.0 - f) * vec2(mix(b-a, d-c, blend.y), mix(c-a, d-b, blend.x));
-          return vec3(slope, mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y));
-        }
+        ${snowReliefGLSL}
         float distanceToTrail(vec2 local, vec2 dir) {
           vec2 delta = local - dir * clamp(dot(local,dir) / dot(dir,dir),0.0,1.0);
           return dot(delta,delta);

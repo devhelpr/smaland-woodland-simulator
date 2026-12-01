@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dock, towers } from './landmarks';
-import { bridge, heightAt, lake, noise, randomFrom, waterRatio } from './terrain';
+import { bridge, heightAt, lake, noise, randomFrom, snowReliefGLSL, surfaceNoiseGLSL, waterRatio } from './terrain';
 
 const stepLimit = .43;
 const deckWidth = .94;
@@ -51,7 +51,76 @@ function treatedTimber() {
   return texture;
 }
 
-export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
+function addSnowMaterial(material: THREE.MeshStandardMaterial, snow: { value: number }) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.structureSnow = snow;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 snowProfile;
+        varying float vSnowUp;
+        varying vec2 vSnowProfile;
+        varying vec2 vSnowPlankUV, vSnowWorldXZ;
+      `)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSnowProfile = snowProfile;
+        vSnowUp = normalize(mat3(modelMatrix) * normal).y;
+        vSnowPlankUV = uv;
+        vSnowWorldXZ = (modelMatrix * vec4(position, 1.0)).xz;
+      `);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float structureSnow;
+        varying float vSnowUp;
+        varying vec2 vSnowProfile;
+        varying vec2 vSnowPlankUV, vSnowWorldXZ;
+        ${surfaceNoiseGLSL}
+        ${snowReliefGLSL}
+      `)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float snowCover = 0.0;
+        vec2 snowSlope = vec2(0.0);
+        if (structureSnow > 0.0) {
+          vec2 crustUV = vSnowWorldXZ * 15.0;
+          vec2 grainUV = vSnowWorldXZ * 72.0;
+          float crustDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(crustUV)));
+          float grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(grainUV)));
+          if (vSnowProfile.x > 0.0 && vSnowUp > -.18) {
+            vec3 crust = snowRelief(crustUV);
+            vec3 grain = snowRelief(grainUV);
+            float drift = surfaceNoise(vSnowWorldXZ * 2.2);
+            vec2 seam = min(vSnowPlankUV, 1.0 - vSnowPlankUV);
+            float edge = min(seam.x, seam.y);
+            float inset = smoothstep(.004, .09, edge + (crust.z - .5) * .028 * crustDetail);
+            float deposition = vSnowProfile.x + .32 * (drift - .5) - .36 * (1.0 - inset);
+            float top = smoothstep(.30, .67, deposition) * smoothstep(.42, .94, vSnowUp);
+            // A thin, uneven lip remains visible below the top edge of exposed boards.
+            float lipDepth = mix(.008, .030, drift * .55 + crust.z * .45);
+            float lip = (1.0 - smoothstep(.002, lipDepth, vSnowProfile.y))
+              * smoothstep(.51, .90, vSnowProfile.x) * smoothstep(-.18, .0, vSnowUp)
+              * (1.0 - smoothstep(.15, .55, vSnowUp));
+            snowCover = structureSnow * max(top, lip);
+            vec3 powder = vec3(.79, .84, .90) * (.93 + .07 * drift + .055 * (crust.z - .5) * crustDetail);
+            diffuseColor.rgb = mix(diffuseColor.rgb, powder, snowCover);
+            snowSlope = crust.xy * .18 * crustDetail + grain.xy * .13 * grainDetail;
+          }
+        }
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, .81, snowCover);
+      `)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor *= 1.0 - snowCover;
+      `)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (snowCover > 0.0) {
+          vec3 relief = mat3(viewMatrix) * vec3(snowSlope.x, 0.0, snowSlope.y);
+          normal = normalize(mix(normal, normalize(nonPerturbedNormal - relief), snowCover));
+        }
+      `);
+  };
+}
+
+export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture, snow: { value: number }) {
   const group = new THREE.Group();
   const dockWood = new THREE.MeshStandardMaterial({
     map: wood, normalMap: woodNormal, normalScale: new THREE.Vector2(.28, .28),
@@ -60,6 +129,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   const towerWood = new THREE.MeshStandardMaterial({ map: treatedTimber(), vertexColors: true, roughness: .91 });
   const topWood = towerWood.clone();
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .91, metalness: .08 });
+  for (const material of [dockWood, towerWood, topWood, metal]) addSnowMaterial(material, snow);
   const brown = new THREE.Color('#c7bbae');
   const pale = new THREE.Color('#e0d9ca');
   const charcoal = new THREE.Color('#514d45');
@@ -67,24 +137,34 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
 
   function builder(parent: THREE.Group, woodMaterial: THREE.Material, trimMaterial = metal) {
     const boards: THREE.BufferGeometry[] = [], trim: THREE.BufferGeometry[] = [];
-    const add = (geo: THREE.BufferGeometry, tone: THREE.Color, accent = false) => {
+    type Finish = { tilt?: number; accent?: boolean; snow?: number };
+    const add = (geo: THREE.BufferGeometry, tone: THREE.Color, { accent = false, snow = 0 }: Finish) => {
       const shade = tone.clone().multiplyScalar(.80+rng()*.29);
       const colors: number[] = [];
-      for (let i = 0; i < geo.attributes.position.count; i++) colors.push(shade.r,shade.g,shade.b);
+      const { position } = geo.attributes;
+      const snowProfile = new Float32Array(position.count * 2);
+      geo.computeBoundingBox();
+      const top = geo.boundingBox!.max.y;
+      for (let i = 0; i < position.count; i++) {
+        colors.push(shade.r,shade.g,shade.b);
+        snowProfile[i * 2] = snow;
+        snowProfile[i * 2 + 1] = top - position.getY(i);
+      }
       geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+      geo.setAttribute('snowProfile', new THREE.BufferAttribute(snowProfile, 2));
       (accent ? trim : boards).push(geo);
     };
-    const box = (x: number,y: number,z: number,sx: number,sy: number,sz: number, color = brown, tilt = 0, accent = false) => {
+    const box = (x: number,y: number,z: number,sx: number,sy: number,sz: number, color = brown, finish: Finish = {}) => {
       const geo = new THREE.BoxGeometry(sx,sy,sz);
-      if (tilt) geo.rotateZ(tilt);
-      add(geo.translate(x,y,z),color,accent);
+      if (finish.tilt) geo.rotateZ(finish.tilt);
+      add(geo.translate(x,y,z),color,finish);
     };
-    const beam = (a: THREE.Vector3,b: THREE.Vector3,sx: number,sz: number,color = brown, accent = false) => {
+    const beam = (a: THREE.Vector3,b: THREE.Vector3,sx: number,sz: number,color = brown, finish: Finish = {}) => {
       const direction = b.clone().sub(a);
       const geo = new THREE.BoxGeometry(sx,direction.length(),sz);
       geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize()));
       const center = a.clone().lerp(b,.5);
-      add(geo.translate(center.x,center.y,center.z),color,accent);
+      add(geo.translate(center.x,center.y,center.z),color,finish);
     };
     const finish = () => {
       for (const [parts,material] of [[boards,woodMaterial],[trim,trimMaterial]] as const) {
@@ -110,9 +190,9 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   for (let i = 0; i < planks; i++) {
     const x = dock.x + (i+.5)*plankSize, y = dockHeight(x);
     const angle = i*plankSize < dockRamp ? Math.atan2(flatDockHeight-dockLandHeight,dockRamp) : 0;
-    pier.box(x,y-.043,dock.z,plankSize-.008,.085,dock.width,pale,angle);
+    pier.box(x,y-.043,dock.z,plankSize-.008,.085,dock.width,pale,{ tilt: angle, snow: .88 });
     if (i%4 === 0) {
-      for (const sign of [-1,1]) pier.box(x,y+.002,dock.z + sign*.50,.019,.009,.022,charcoal,0,true);
+      for (const sign of [-1,1]) pier.box(x,y+.002,dock.z + sign*.50,.019,.009,.022,charcoal,{ accent: true, snow: .56 });
     }
   }
   for (const side of [-1,1]) {
@@ -123,8 +203,8 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     pier.beam(flat,new THREE.Vector3(dock.x+dock.length,flatDockHeight-.14,z),.13,.16);
     for (const at of [.9,2.75,5.20,8.17]) {
       const x = dock.x+at, base = heightAt(x,z)-.30, top = dockHeight(x)+.15;
-      pier.box(x,(top+base)/2,z,.17,top-base,.18);
-      pier.box(x,top-.13,z,.184,.045,.192,charcoal,0,true);
+      pier.box(x,(top+base)/2,z,.17,top-base,.18,brown,{ snow: .93 });
+      pier.box(x,top-.13,z,.184,.045,.192,charcoal,{ accent: true, snow: .61 });
     }
   }
   pier.finish();
@@ -153,7 +233,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
       for (const sz of [-1, 1]) {
         const foot = post(sx, sz, 0);
         foot.y = baseAt(foot.x, foot.z) - .23;
-        frame.beam(foot, post(sx, sz, rim + .055), .125, .145, sawnWood);
+        frame.beam(foot, post(sx, sz, rim + .055), .125, .145, sawnWood, { snow: .92 });
       }
       for (const sz of [-1, 1]) {
         const low = post(sx, sz, .18);
@@ -171,7 +251,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     const spacing = 2 * deckDepth / deckBoards;
     for (let i = 0; i < deckBoards; i++) {
       const z = -deckDepth + (i + .5) * spacing;
-      frame.beam(point(-deckWidth, floor - .032, z), point(deckWidth, floor - .032, z), .064, spacing - .012, sawnWood);
+      frame.beam(point(-deckWidth, floor - .032, z), point(deckWidth, floor - .032, z), .064, spacing - .012, sawnWood, { snow: .88 });
     }
 
     for (const y of [floor - .095, floor + .56, rim]) {
@@ -182,7 +262,8 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
       // Wide perimeter boards, with the rear opening for the ladder.
       const rail = (x0: number, z0: number, x1: number, z1: number) => {
         const horizontal = z0 === z1;
-        frame.beam(point(x0, y, z0), point(x1, y, z1), horizontal ? height : .072, horizontal ? .072 : height, sawnWood, atRim);
+        frame.beam(point(x0, y, z0), point(x1, y, z1), horizontal ? height : .072, horizontal ? .072 : height,
+          sawnWood, { accent: atRim, snow: atRim ? .95 : y > floor ? .55 : 0 });
       };
       rail(-halfX, -halfZ, halfX, -halfZ);
       rail(-halfX, -halfZ, -halfX, halfZ);
@@ -206,7 +287,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
       const t = i / (rungCount + 1);
       const y = THREE.MathUtils.lerp(bottom - .04, floor + .03, t);
       const z = THREE.MathUtils.lerp(ladderEnd, ladderTop - .04, t);
-      frame.beam(point(-ladderWidth, y, z), point(ladderWidth, y, z), .085, .064, braceWood);
+      frame.beam(point(-ladderWidth, y, z), point(ladderWidth, y, z), .085, .064, braceWood, { snow: .51 });
     }
     frame.finish();
 
@@ -222,7 +303,7 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
   for (let i = 0; i < bridgeBoards; i++) {
     const spacing = bridge.length / bridgeBoards;
     const z = bridgeStart + (i + .5) * spacing;
-    footbridge.box(bridge.x, bridgeHeight - .045, z, bridge.width, .09, spacing - .008, pale);
+    footbridge.box(bridge.x, bridgeHeight - .045, z, bridge.width, .09, spacing - .008, pale, { snow: .86 });
   }
   for (const side of [-1, 1]) {
     const x = bridge.x + side * (bridge.width / 2 - .08);
@@ -231,10 +312,10 @@ export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture) {
     footbridge.box(x, bridgeHeight - .16, bridge.z, .17, .23, bridge.length);
     for (const z of [railStart, bridge.z, railEnd]) {
       const base = z === bridge.z ? bridgeHeight - .24 : heightAt(x, z) - .24;
-      footbridge.box(x, (base + railHeight) / 2, z, .14, railHeight - base, .14);
+      footbridge.box(x, (base + railHeight) / 2, z, .14, railHeight - base, .14, brown, { snow: .90 });
     }
-    footbridge.box(x, railHeight, bridge.z, .13, .10, railEnd - railStart + .14, pale);
-    footbridge.box(x, bridgeHeight + .41, bridge.z, .09, .09, railEnd - railStart, pale);
+    footbridge.box(x, railHeight, bridge.z, .13, .10, railEnd - railStart + .14, pale, { snow: .95 });
+    footbridge.box(x, bridgeHeight + .41, bridge.z, .09, .09, railEnd - railStart, pale, { snow: .57 });
   }
   footbridge.finish();
 
