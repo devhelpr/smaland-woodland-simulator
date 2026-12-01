@@ -271,6 +271,17 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform sampler2D stoneNormalTex, stoneRoughTex;
         ${surfaceNoiseGLSL}
         ${waterGLSL}
+        // Return a height sample and its gradient in texture space.
+        vec3 snowRelief(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 blend = f * f * (3.0 - 2.0 * f);
+          float a = hashSurface(i);
+          float b = hashSurface(i + vec2(1.0, 0.0));
+          float c = hashSurface(i + vec2(0.0, 1.0));
+          float d = hashSurface(i + 1.0);
+          vec2 slope = 6.0 * f * (1.0 - f) * vec2(mix(b-a, d-c, blend.y), mix(c-a, d-b, blend.x));
+          return vec3(slope, mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y));
+        }
         float distanceToTrail(vec2 local, vec2 dir) {
           vec2 delta = local - dir * clamp(dot(local,dir) / dot(dir,dir),0.0,1.0);
           return dot(delta,delta);
@@ -325,22 +336,46 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights) * .76;
         diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
         float snowCover = 0.0;
-        vec2 snowUV = p * 38.0;
-        float snowGrain = .5;
-        float grainDetail = 0.0;
+        float snowRoughness = .83;
+        vec2 snowSlope = vec2(0.0);
         if (snowAmount > 0.0) {
           float drift = surfaceNoise(p * .31 + vec2(5.4, 18.6));
-          float snowDepth = drift * .52 + patches * .33 + litter * .15;
-          float deposition = snowDepth + .27 * (1.0 - verge) - .40 * tread;
-          float riverBank = smoothstep(-.018, .075, shore + .045 * (bankTexture - .5));
-          snowCover = snowAmount * smoothstep(.26, .59, deposition)
-            * smoothstep(.26, .80, n.y) * riverBank;
-          // Filter individual grains before they become smaller than a pixel.
-          grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(snowUV)));
-          snowGrain = surfaceNoise(snowUV);
-          float grain = mix(.5, snowGrain, grainDetail);
-          vec3 snow = vec3(.79, .85, .91) * mix(.84, 1.03, .57 * snowDepth + .43 * grain);
-          diffuseColor.rgb = mix(diffuseColor.rgb, snow, snowCover);
+          float compaction = 1.0 - smoothstep(.44, 1.18, pathEdge + .24 * (patches - .5));
+          float powder = smoothstep(.19, .67, drift * .51 + patches * .33 + litter * .16);
+          float dryBank = smoothstep(-.018, .075, shore + .045 * (bankTexture - .5));
+          snowCover = snowAmount * mix(.72 + .28 * powder, 1.0, compaction)
+            * smoothstep(.27, .78, n.y) * dryBank;
+
+          // Broad drifts, centimeter-scale crust and filtered grains share the same world coordinates.
+          mat2 windAxes = mat2(.89, .46, -.46, .89);
+          vec2 driftUV = (windAxes * p) * vec2(1.6, 3.8);
+          vec2 crustUV = p * 13.0 + vec2(9.4, 2.1);
+          vec2 grainUV = p * 72.0;
+          float driftDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(driftUV)));
+          float crustDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(crustUV)));
+          float grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(grainUV)));
+          vec3 mounds = snowRelief(driftUV);
+          vec3 crust = snowRelief(crustUV);
+          vec3 grains = snowRelief(grainUV);
+          snowSlope = transpose(windAxes) * (mounds.xy * vec2(.13, .27))
+            * driftDetail * mix(1.0, .28, compaction);
+          snowSlope += crust.xy * crustDetail * mix(.13, .19, compaction) + grains.xy * grainDetail * .13;
+
+          float sparkle = smoothstep(.80, .99, grains.z) * grainDetail;
+          vec3 snow = mix(vec3(.83,.88,.93), vec3(.67,.73,.79), compaction);
+          snow *= .90 + powder * .08 + (crust.z - .5) * .075 * crustDetail;
+          snowRoughness = mix(.84, .64, compaction) - sparkle * .17;
+
+          // Fine grit fills the gaps between the larger instanced chips near the player.
+          vec2 gritUV = p * 27.0;
+          vec2 cell = floor(gritUV);
+          float size = hashSurface(cell + 17.0);
+          vec2 chip = vec2(hashSurface(cell), hashSurface(cell + 31.0)) * .50 + .25;
+          float footprint = length((fract(gritUV) - chip) * vec2(1.0, 1.25));
+          float pixel = length(fwidth(gritUV));
+          float grit = (1.0 - smoothstep(.10, .13 + .15 * size, footprint))
+            * smoothstep(.64, .79, size) * (1.0 - smoothstep(.35, .9, pixel)) * compaction;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(snow, trailGrain * .78, grit * .72), snowCover);
         }
       `)
       .replace('#include <normal_fragment_maps>', `
@@ -350,11 +385,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec3 surfaceNormal = mix(mix(soilNormal, trailNormal, packed), mossNormal, cover);
         float detailFade = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
         surfaceNormal.xy *= detailFade * (.91 + cover * .12) * max(0.0, n.y);
-        if (snowCover > 0.0) {
-          vec2 grainSlope = vec2(surfaceNoise(snowUV + vec2(.4, 0.0)),
-            surfaceNoise(snowUV + vec2(0.0, .4))) - snowGrain;
-          surfaceNormal = mix(surfaceNormal, vec3(grainSlope * .34 * grainDetail, 1.0), snowCover);
-        }
+        surfaceNormal = mix(surfaceNormal, vec3(-snowSlope.x, snowSlope.y, 1.0), snowCover);
         normal = normalize(getTangentFrame(-vViewPosition, normal, soilPoint.xz) * surfaceNormal);
       `)
       .replace('#include <roughnessmap_fragment>', `
@@ -363,7 +394,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float trailRoughness = texture2D(stoneRoughTex, trailUV).g;
         float dryRoughness = mix(mix(soilRoughness, trailRoughness, packed), mossRoughness, cover);
         float roughnessFactor = clamp(dryRoughness * (.97 - .16*damp) - .18*wetBank, .43, .97);
-        roughnessFactor = mix(roughnessFactor, .87, snowCover);
+        roughnessFactor = mix(roughnessFactor, snowRoughness, snowCover);
       `);
   };
   return {
@@ -380,36 +411,49 @@ export function makeTerrain(material: THREE.Material) {
   const group = new THREE.Group();
   const chunkSize = 24;
   const half = WORLD_SIZE / 2;
-  const chunks = new Map<string, { ground: THREE.Mesh<THREE.PlaneGeometry>; gravel?: THREE.InstancedMesh | null }>();
+  const chunks = new Map<string, {
+    ground: THREE.Mesh<THREE.PlaneGeometry>;
+    gravel?: THREE.InstancedMesh | null;
+    winterGravel?: THREE.InstancedMesh | null;
+  }>();
   const indexOf = (value: number) => Math.floor((value + half) / chunkSize);
   const distance = 153;
   const gravelDistance = 56;
+  const winterGravelDistance = 36;
   const pebble = new THREE.IcosahedronGeometry(1, 1);
+  const grit = new THREE.IcosahedronGeometry(1, 0);
   const pebbleMaterial = new THREE.MeshStandardMaterial({ roughness: .91, flatShading: true });
   const pebbleColors = ['#72675a', '#8e8170', '#9c9387', '#655c53', '#a69a86'].map(color => new THREE.Color(color));
+  const gritColors = ['#656463', '#88817a', '#9b9391', '#767b7f', '#a4a39e'].map(color => new THREE.Color(color));
   const pose = new THREE.Object3D();
 
-  function makeGravel(x: number, z: number, ground: THREE.Mesh<THREE.PlaneGeometry>) {
+  function makeGravel(x: number, z: number, ground: THREE.Mesh<THREE.PlaneGeometry>, winterGrit = false) {
     // A conservative bound avoids sampling chunks well away from every trail.
     if (pathDistance(ground.position.x, ground.position.z) > 30) return;
-    const rng = randomFrom(82037 + indexOf(x) * 31469 + indexOf(z) * 27487);
+    const rng = randomFrom(82037 + indexOf(x) * 31469 + indexOf(z) * 27487 + (winterGrit ? 2549 : 0));
     const pebbles: { x: number; z: number; size: number }[] = [];
-    const cells = 60;
+    const cells = winterGrit ? 132 : 60;
+    const trailLimit = winterGrit ? 1.17 : 1.63;
     const spacing = chunkSize / cells;
     for (let row = 0; row < cells; row++) {
       for (let col = 0; col < cells; col++) {
         const px = (col + rng()) * spacing, pz = (row + rng()) * spacing;
         const trail = pathDistance(x + px, z + pz);
-        if (trail > 1.63) continue;
+        if (trail > trailLimit) continue;
         const patch = noise((x + px) * .76, (z + pz) * .76 + 9);
         const shoulder = THREE.MathUtils.smoothstep(trail, .25, .92)
           * (1 - THREE.MathUtils.smoothstep(trail, 1.18, 1.63));
-        if (rng() > .17 + patch * .17 + shoulder * .42 || waterRatio(x + px, z + pz) < 1.02) continue;
-        pebbles.push({ x: px, z: pz, size: .013 + rng() ** 2.8 * .058 });
+        const density = winterGrit
+          ? (.58 + patch * .29) * (1 - THREE.MathUtils.smoothstep(trail, .48, trailLimit))
+          : .17 + patch * .17 + shoulder * .42;
+        if (rng() > density || waterRatio(x + px, z + pz) < 1.02) continue;
+        const size = winterGrit ? .008 + rng() ** 2.5 * .034 : .013 + rng() ** 2.8 * .058;
+        pebbles.push({ x: px, z: pz, size });
       }
     }
     if (pebbles.length === 0) return;
-    const mesh = new THREE.InstancedMesh(pebble, pebbleMaterial, pebbles.length);
+    const mesh = new THREE.InstancedMesh(winterGrit ? grit : pebble, pebbleMaterial, pebbles.length);
+    const colors = winterGrit ? gritColors : pebbleColors;
     const { position } = ground.geometry.attributes;
     const resolution = ground.geometry.parameters.widthSegments;
     const step = chunkSize / resolution;
@@ -429,7 +473,7 @@ export function makeTerrain(material: THREE.Material) {
       pose.scale.set(detail.size, detail.size * (.26 + rng() * .26), detail.size * (.51 + rng() * .43));
       pose.updateMatrix();
       mesh.setMatrixAt(i, pose.matrix);
-      mesh.setColorAt(i, pebbleColors[Math.floor(rng() * pebbleColors.length)]);
+      mesh.setColorAt(i, colors[Math.floor(rng() * colors.length)]);
     }
     mesh.receiveShadow = true;
     return mesh;
@@ -466,18 +510,20 @@ export function makeTerrain(material: THREE.Material) {
     return ground;
   }
 
-  function update(px: number, pz: number) {
-    for (const [key, { ground, gravel }] of chunks) {
+  function update(px: number, pz: number, winter: boolean) {
+    for (const [key, { ground, gravel, winterGravel }] of chunks) {
       const range = Math.hypot(ground.position.x - px, ground.position.z - pz);
       if (range <= distance + chunkSize * 1.8) {
         if (gravel) gravel.visible = range <= gravelDistance;
+        if (winterGravel) winterGravel.visible = winter && range <= winterGravelDistance;
         continue;
       }
       group.remove(ground);
       ground.geometry.dispose();
-      if (gravel) {
-        group.remove(gravel);
-        gravel.dispose();
+      for (const batch of [gravel, winterGravel]) {
+        if (!batch) continue;
+        group.remove(batch);
+        batch.dispose();
       }
       chunks.delete(key);
     }
@@ -496,6 +542,10 @@ export function makeTerrain(material: THREE.Material) {
         if (range <= gravelDistance && chunk.gravel === undefined) {
           chunk.gravel = makeGravel(x, z, chunk.ground) ?? null;
           if (chunk.gravel) group.add(chunk.gravel);
+        }
+        if (winter && range <= winterGravelDistance && chunk.winterGravel === undefined) {
+          chunk.winterGravel = makeGravel(x, z, chunk.ground, true) ?? null;
+          if (chunk.winterGravel) group.add(chunk.winterGravel);
         }
       }
     }

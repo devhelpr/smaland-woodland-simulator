@@ -163,6 +163,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   function setWinter(enabled: boolean) {
     uniforms.snow.value = Number(enabled);
     forestFloor.setWinter(enabled);
+    previousTerrainX = Infinity;
     water.invalidateReflection();
   }
 
@@ -174,7 +175,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       return;
     }
     if (Math.hypot(previousTerrainX-player.x,previousTerrainZ-player.z) > 10) {
-      terrain.update(player.x,player.z);
+      terrain.update(player.x, player.z, uniforms.snow.value > 0);
       previousTerrainX = player.x;
       previousTerrainZ = player.z;
     }
