@@ -1,4 +1,4 @@
-import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting } from '../rendering/weather';
+import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting, type SkyMode } from '../rendering/weather';
 import { element } from './dom';
 
 const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; label: string; min: number; max: number; suffix: string }[] = [
@@ -22,6 +22,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   onWinterChange: (enabled: boolean) => void) {
   const qualitySelect = element<HTMLSelectElement>('quality');
   const nightButton = element<HTMLButtonElement>('night-mode');
+  const auroraButton = element<HTMLButtonElement>('aurora-mode');
   const winterButton = element<HTMLButtonElement>('winter-snow');
   const flashlightHint = element('flashlight-hint');
   const flashlightTouch = element('flashlight-touch');
@@ -30,7 +31,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   const config = { ...defaults };
   let preset: Preset = 'morning';
   let selectedPreset: Preset | null = preset;
-  let nightMode = false;
+  let skyMode: SkyMode = 'day';
   let winter = false;
 
   function setWinter(enabled: boolean) {
@@ -65,6 +66,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   }
 
   function sync() {
+    const nightMode = skyMode !== 'day';
     for (const { key, section, min, max, suffix } of fields) {
       const { input, output } = inputs.get(key)!;
       input.disabled = nightMode && (section === 'sky' || key === 'clouds');
@@ -73,21 +75,24 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
       output.value = `${config[key]}${suffix}`;
     }
     for (const button of presetButtons) button.setAttribute('aria-pressed', String(!nightMode && button.dataset.preset === selectedPreset));
-    nightButton.setAttribute('aria-pressed', String(nightMode));
+    nightButton.setAttribute('aria-pressed', String(skyMode === 'clearNight'));
+    auroraButton.setAttribute('aria-pressed', String(skyMode === 'aurora'));
     flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
     sunsetButton.hidden = nightMode || (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
   }
   sync();
 
-  nightButton.addEventListener('click', () => {
-    nightMode = !nightMode;
+  function toggleNight(mode: Exclude<SkyMode, 'day'>) {
+    skyMode = skyMode === mode ? 'day' : mode;
     sync();
     onChange();
-  });
+  }
+  nightButton.addEventListener('click', () => toggleNight('clearNight'));
+  auroraButton.addEventListener('click', () => toggleNight('aurora'));
   winterButton.addEventListener('click', () => setWinter(!winter));
   for (const button of presetButtons) {
     button.addEventListener('click', () => {
-      nightMode = false;
+      skyMode = 'day';
       preset = button.dataset.preset as Preset;
       selectedPreset = preset;
       const { settings, colorFilter } = weather[preset];
@@ -98,7 +103,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   }
   qualitySelect.addEventListener('change', () => onQualityChange(qualitySelect.value as Quality));
   element('reset').addEventListener('click', () => {
-    nightMode = false;
+    skyMode = 'day';
     setWinter(false);
     preset = selectedPreset = 'morning';
     Object.assign(config, defaults);
@@ -112,7 +117,8 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   return {
     config,
     get preset() { return preset; },
-    get nightMode() { return nightMode; },
+    get nightMode() { return skyMode !== 'day'; },
+    get skyMode() { return skyMode; },
     get quality() { return qualitySelect.value as Quality; },
   };
 }

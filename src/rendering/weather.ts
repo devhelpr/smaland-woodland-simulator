@@ -3,6 +3,7 @@ import type { SkyPalette, SkyTuning } from './sky';
 
 export type Quality = 'low' | 'balanced' | 'high';
 export type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn';
+export type SkyMode = 'day' | 'clearNight' | 'aurora';
 type ColorFilter = { saturation: number; vibrance: number };
 export interface WeatherPreset {
   settings: SkyTuning & { sun: number; light: number; turbidity: number; fog: number; clouds: number; wind: number };
@@ -48,4 +49,5 @@ export type EnvironmentSettings = {
   readonly config: typeof defaults;
   readonly preset: Preset;
   readonly nightMode: boolean;
+  readonly skyMode: SkyMode;
 };

@@ -4,7 +4,7 @@ import { makeColorGrade } from './color-grade';
 import { moonDirection } from './night-sky';
 import { makeSky } from './sky';
 import { makeSnow } from './snow';
-import { weather, type EnvironmentSettings, type Quality, type Setting, type WeatherPreset } from './weather';
+import { weather, type EnvironmentSettings, type Quality, type Setting, type SkyMode, type WeatherPreset } from './weather';
 
 type Position = { x: number; z: number };
 
@@ -80,14 +80,16 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     renderer.shadowMap.needsUpdate = true;
   }
 
-  function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], nightMode: boolean) {
-    skydome.setNight(nightMode);
+  function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], skyMode: SkyMode) {
+    const nightMode = skyMode !== 'day';
+    const aurora = skyMode === 'aurora';
+    skydome.setMode(skyMode);
     snow.setNight(nightMode);
     sun.visible = !nightMode;
     moon.visible = nightMode;
     if (nightMode) {
       sun.intensity = 0;
-      ambientLight.color.set('#a0b6d6');
+      ambientLight.color.set(aurora ? '#94c6ca' : '#a0b6d6');
       ambientLight.groundColor.set('#555868');
       ambientLight.intensity = .36;
       fog.color.set('#101a2b');
@@ -115,7 +117,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   }
 
   function applyEnvironment(settings: EnvironmentSettings, player: Position, inAdventure: boolean, changed?: Setting) {
-    const { config, preset, nightMode } = settings;
+    const { config, preset, skyMode } = settings;
     if (!changed || changed === 'saturation' || changed === 'vibrance') {
       colorGrade.set(config.saturation, config.vibrance);
       if (changed) return;
@@ -129,7 +131,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     const autumn = preset === 'autumn';
     uniforms.autumn.value = Number(autumn);
     if (!changed || changed === 'plants') forestFloor.apply(autumn, config.plants / 100);
-    applyLighting(mood, atmosphere, nightMode);
+    applyLighting(mood, atmosphere, skyMode);
     if (!changed || changed === 'sun' || changed === 'trees') updateShadow(player, settings, inAdventure);
   }
 

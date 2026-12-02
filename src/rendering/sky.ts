@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { surfaceNoiseGLSL } from '../world/terrain';
+import { auroraGLSL } from './aurora';
 import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
+import type { SkyMode } from './weather';
 
 export interface SkyPalette {
   cloudLight: string;
@@ -23,6 +25,8 @@ export function makeSky(sunDirection: THREE.Vector3) {
     sunDirection: { value: sunDirection },
     moonDirection: { value: moonDirection },
     night: { value: false },
+    showAurora: { value: false },
+    auroraTime: { value: 0 },
     sunGlow: { value: .5 },
     upperDarkness: { value: .6 },
     horizonWarmth: { value: .4 },
@@ -58,6 +62,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniform vec3 cloudTint;
       uniform vec3 skyCoefficients[10], solarRadiance, cloudLight, cloudShadow;
       ${surfaceNoiseGLSL}
+      ${auroraGLSL}
       ${nightSkyGLSL}
 
       float cloudNoise(vec2 p) {
@@ -171,8 +176,9 @@ export function makeSky(sunDirection: THREE.Vector3) {
   return {
     dome,
     solarRadiance: uniforms.solarRadiance.value,
-    setNight(active: boolean) {
-      uniforms.night.value = active;
+    setMode(mode: SkyMode) {
+      uniforms.night.value = mode !== 'day';
+      uniforms.showAurora.value = mode === 'aurora';
     },
     setAssets(assets: AssetSettings) {
       cloudDrift = assets.cloudDrift / 100;
@@ -197,6 +203,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudShadow.value.set(palette.cloudShadow);
     },
     update(wind: number, delta: number) {
+      if (uniforms.showAurora.value) uniforms.auroraTime.value += delta;
       uniforms.cloudOffset.value.x += delta * wind * cloudDrift * .053;
       uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
     },

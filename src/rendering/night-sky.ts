@@ -20,6 +20,7 @@ export const nightSkyGLSL = /* glsl */ `
     vec3 color = mix(vec3(.0021,.0038,.0085), vec3(.0009,.0016,.0045), smoothstep(0.0,.8,height));
     color *= skyFade;
     color += skyFade * vec3(.010,.014,.022) * (halo + .15 * pow(alignment, 9.0));
+    if (showAurora) color += auroraRadiance(ray);
 
     // A fixed star field with varied magnitudes and subtle temperature differences.
     vec2 grid = ray.xz * (115.0 / (1.0 + height));
