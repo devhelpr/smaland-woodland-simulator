@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createWorld } from '../world/create-world';
+import { auroraDefaults } from './aurora';
 import { makeColorGrade } from './color-grade';
 import { moonDirection } from './night-sky';
 import { makeSky } from './sky';
@@ -118,6 +119,13 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
 
   function applyEnvironment(settings: EnvironmentSettings, player: Position, inAdventure: boolean, changed?: Setting) {
     const { config, preset, skyMode } = settings;
+    if (!changed || changed in auroraDefaults) {
+      skydome.setAurora(config);
+      if (changed) {
+        water.invalidateReflection();
+        return;
+      }
+    }
     if (!changed || changed === 'saturation' || changed === 'vibrance') {
       colorGrade.set(config.saturation, config.vibrance);
       if (changed) return;

@@ -1,7 +1,12 @@
 import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting, type SkyMode } from '../rendering/weather';
 import { element } from './dom';
 
-const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color'; label: string; min: number; max: number; suffix: string }[] = [
+const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | 'aurora'; label: string; min: number; max: number; suffix: string }[] = [
+  { key: 'auroraBrightness', section: 'aurora', label: 'Helderheid', min: 0, max: 150, suffix: '%' },
+  { key: 'auroraWidth', section: 'aurora', label: 'Dikte van de lichtbanden', min: 50, max: 150, suffix: '%' },
+  { key: 'auroraRays', section: 'aurora', label: 'Verticale stralen', min: 0, max: 100, suffix: '%' },
+  { key: 'auroraViolet', section: 'aurora', label: 'Paarse gloed', min: 0, max: 100, suffix: '%' },
+  { key: 'auroraSpeed', section: 'aurora', label: 'Bewegingssnelheid', min: 0, max: 200, suffix: '%' },
   { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 0, max: 75, suffix: '°' },
   { key: 'light', section: 'sky', label: 'Direct zonlicht', min: 0, max: 100, suffix: '%' },
   { key: 'sunGlow', section: 'sky', label: 'Zonnegloed', min: 0, max: 100, suffix: '%' },
@@ -23,6 +28,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   const qualitySelect = element<HTMLSelectElement>('quality');
   const nightButton = element<HTMLButtonElement>('night-mode');
   const auroraButton = element<HTMLButtonElement>('aurora-mode');
+  const auroraControls = element('aurora-controls');
   const winterButton = element<HTMLButtonElement>('winter-snow');
   const flashlightHint = element('flashlight-hint');
   const flashlightTouch = element('flashlight-touch');
@@ -77,6 +83,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
     for (const button of presetButtons) button.setAttribute('aria-pressed', String(!nightMode && button.dataset.preset === selectedPreset));
     nightButton.setAttribute('aria-pressed', String(skyMode === 'clearNight'));
     auroraButton.setAttribute('aria-pressed', String(skyMode === 'aurora'));
+    auroraControls.hidden = skyMode !== 'aurora';
     flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
     sunsetButton.hidden = nightMode || (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
   }

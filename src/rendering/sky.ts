@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { surfaceNoiseGLSL } from '../world/terrain';
-import { auroraGLSL } from './aurora';
+import { auroraDefaults, auroraGLSL, type AuroraTuning } from './aurora';
 import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
 import type { SkyMode } from './weather';
@@ -19,6 +19,7 @@ export interface SkyTuning {
 
 export function makeSky(sunDirection: THREE.Vector3) {
   let cloudDrift = 1;
+  let auroraSpeed = auroraDefaults.auroraSpeed / 100;
   const uniforms = {
     cloudScale: { value: 1 }, cloudFeather: { value: 1 }, cloudVariant: { value: 0 },
     cloudTint: { value: new THREE.Color() },
@@ -27,6 +28,10 @@ export function makeSky(sunDirection: THREE.Vector3) {
     night: { value: false },
     showAurora: { value: false },
     auroraTime: { value: 0 },
+    auroraBrightness: { value: auroraDefaults.auroraBrightness / 100 },
+    auroraWidth: { value: auroraDefaults.auroraWidth / 100 },
+    auroraRays: { value: auroraDefaults.auroraRays / 100 },
+    auroraViolet: { value: auroraDefaults.auroraViolet / 100 },
     sunGlow: { value: .5 },
     upperDarkness: { value: .6 },
     horizonWarmth: { value: .4 },
@@ -180,6 +185,13 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.night.value = mode !== 'day';
       uniforms.showAurora.value = mode === 'aurora';
     },
+    setAurora(tuning: AuroraTuning) {
+      uniforms.auroraBrightness.value = tuning.auroraBrightness / 100;
+      uniforms.auroraWidth.value = tuning.auroraWidth / 100;
+      uniforms.auroraRays.value = tuning.auroraRays / 100;
+      uniforms.auroraViolet.value = tuning.auroraViolet / 100;
+      auroraSpeed = tuning.auroraSpeed / 100;
+    },
     setAssets(assets: AssetSettings) {
       cloudDrift = assets.cloudDrift / 100;
       uniforms.cloudScale.value = 100 / assets.cloudSize;
@@ -203,7 +215,7 @@ export function makeSky(sunDirection: THREE.Vector3) {
       uniforms.cloudShadow.value.set(palette.cloudShadow);
     },
     update(wind: number, delta: number) {
-      if (uniforms.showAurora.value) uniforms.auroraTime.value += delta;
+      if (uniforms.showAurora.value) uniforms.auroraTime.value += delta * auroraSpeed;
       uniforms.cloudOffset.value.x += delta * wind * cloudDrift * .053;
       uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
     },

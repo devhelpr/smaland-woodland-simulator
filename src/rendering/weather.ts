@@ -1,4 +1,5 @@
 import { sunsetOverlook } from '../world/landmarks';
+import { auroraDefaults } from './aurora';
 import type { SkyPalette, SkyTuning } from './sky';
 
 export type Quality = 'low' | 'balanced' | 'high';
@@ -42,7 +43,7 @@ export const weather: Record<Preset, WeatherPreset> = {
   },
 };
 export const defaultColorFilter: ColorFilter = { saturation: 100, vibrance: 0 };
-export const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68, ...defaultColorFilter };
+export const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68, ...defaultColorFilter, ...auroraDefaults };
 export type Setting = keyof typeof defaults;
 
 export type EnvironmentSettings = {
