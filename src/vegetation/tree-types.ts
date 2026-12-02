@@ -1,14 +1,9 @@
-export const birchNames = {
-  birch: 'Ruwe berk',
-  birchDowny: 'Zachte berk',
-  birchLaciniata: 'Ruwe berk ‘Laciniata’',
-  birchErmanii: 'Ermanberk',
-} as const;
+const birchKinds = ['birch', 'birchDowny', 'birchLaciniata', 'birchErmanii'] as const;
 
-export type BirchKind = keyof typeof birchNames;
+export type BirchKind = typeof birchKinds[number];
 export type TreeKind = 'spruce' | 'pine' | BirchKind;
-export const treeKinds: readonly TreeKind[] = ['spruce', 'pine', ...Object.keys(birchNames) as BirchKind[]];
+export const treeKinds: readonly TreeKind[] = ['spruce', 'pine', ...birchKinds];
 
 export function isBirch(kind: string): kind is BirchKind {
-  return Object.hasOwn(birchNames, kind);
+  return birchKinds.some(birch => birch === kind);
 }

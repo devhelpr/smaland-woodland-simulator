@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { birchNames, treeKinds } from '../vegetation/tree-types';
+import { onLanguageChange, t, translateMarkup, type MessageKey } from '../ui/i18n';
+import { treeKinds } from '../vegetation/tree-types';
 
 const labels = {
-  spruce: 'Spar', pine: 'Den', ...birchNames, fern: 'Varen', bilberry: 'Bosbessenstruik', grass: 'Gras',
-  moss: 'Mospluk', reed: 'Oeverriet', mushroom: 'Paddenstoel', litter: 'Gevallen blad',
-  stone: 'Steen', boulder: 'Zwerfkei', dock: 'Steiger', tower: 'Jachttoren', soil: 'Bosbodem', sky: 'Lucht', lake: 'Meer',
-};
+  spruce: 'modelSpruce', pine: 'modelPine',
+  birch: 'modelBirch', birchDowny: 'modelBirchDowny', birchLaciniata: 'modelBirchLaciniata', birchErmanii: 'modelBirchErmanii',
+  fern: 'modelFern', bilberry: 'modelBilberry', grass: 'grass', moss: 'modelMoss', reed: 'modelReed',
+  mushroom: 'modelMushroom', litter: 'modelLitter', stone: 'modelStone', boulder: 'boulder',
+  dock: 'dock', tower: 'tower', soil: 'assetForestFloor', sky: 'assetSky', lake: 'modelLake',
+} satisfies Record<string, MessageKey>;
 type Model = keyof typeof labels;
 const trees: readonly Model[] = treeKinds;
 const modelsByGroup: Record<string, readonly Model[]> = {
@@ -83,7 +86,7 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
 
   function selectModel(next: Model) {
     id = next;
-    summary.textContent = labels[id];
+    summary.textContent = t(labels[id]);
     foliage.hidden = !trees.includes(id);
     foliage.setAttribute('aria-pressed', String(showFoliage));
     for (const button of options.querySelectorAll('button')) {
@@ -102,7 +105,7 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
       const button = document.createElement('button');
       button.type = 'button';
       button.value = model;
-      button.textContent = labels[model];
+      button.dataset.i18n = labels[model];
       button.addEventListener('click', () => {
         picker.open = false;
         selectModel(model);
@@ -110,6 +113,7 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
       });
       return button;
     }));
+    translateMarkup(options);
     picker.open = false;
     selectModel(choices.includes(id) ? id : choices[0]);
   }
@@ -119,11 +123,20 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
     visible = open;
     stage.hidden = !open;
     app.classList.toggle('isolating', open);
-    toggle.textContent = open ? 'Terug naar bos' : 'Los bekijken';
+    updateToggleLabel();
     toggle.setAttribute('aria-pressed', String(open));
     picker.open = false;
     replaceSubject(open);
   }
+
+  function updateToggleLabel() {
+    toggle.textContent = t(visible ? 'returnToForest' : 'isolate');
+  }
+  updateToggleLabel();
+  onLanguageChange(() => {
+    updateToggleLabel();
+    summary.textContent = t(labels[id]);
+  });
 
   foliage.addEventListener('click', () => {
     showFoliage = !showFoliage;

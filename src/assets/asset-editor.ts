@@ -1,3 +1,4 @@
+import { onLanguageChange, t, translateMarkup, type MessageKey } from '../ui/i18n';
 import {
   assetFilename, assetGroups, assetName, assetSetFormat, assetVersion, defaultAssets, isAssetVersion, readAssetFile,
   readAssetValues, sameAssets, singleAssetFormat, treeGeometryKeys, type AssetSettings, type AssetSet,
@@ -7,7 +8,8 @@ const storageKey = 'smaland.asset-editor.v1';
 const draftKey = storageKey + '.draft';
 const setPrefix = storageKey + '.set.';
 const defaults: AssetSet = { id: 'default', name: 'Standaard', values: defaultAssets };
-const storageError = 'Lokale opslag is niet beschikbaar. Exporteer de set om deze te bewaren.';
+type StatusMessage = () => string;
+const storageError = () => t('storageError');
 
 function readStorage(key: string) {
   const raw = localStorage.getItem(key);
@@ -87,19 +89,26 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
   let cursor = 0;
   let pendingFrame = 0;
   let geometryPending = false;
+  let statusMessage: StatusMessage;
 
   nameInput.value = state.name;
   const available = () => [defaults, ...state.sets];
   const active = () => state.sets.find(set => set.id === state.id) ?? defaults;
+  const setLabel = (set: AssetSet) => set === defaults ? t('defaultSet') : set.name;
   const changed = () => !sameAssets(state.draft, active().values);
 
-  function persist(message?: string) {
+  function setStatus(message = () => t(changed() ? 'unsavedAssets' : 'liveAssets')) {
+    statusMessage = message;
+    status.textContent = statusMessage();
+  }
+
+  function persist(message?: StatusMessage) {
     try {
       const { id, draft, name } = state;
       localStorage.setItem(draftKey, JSON.stringify({ version: assetVersion, id, draft, name }));
-      status.textContent = message ?? (changed() ? 'Gewijzigd · nog niet opgeslagen als set' : 'Wijzigingen zijn direct zichtbaar.');
+      setStatus(message);
     } catch {
-      status.textContent = storageError;
+      setStatus(storageError);
     }
   }
 
@@ -107,7 +116,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     try { state.sets = readSavedSets(state.sets); } catch { /* Keep the in-memory sets. */ }
   }
 
-  function commit(message?: string) {
+  function commit(message?: StatusMessage) {
     cancelAnimationFrame(pendingFrame);
     pendingFrame = 0;
     geometryPending = false;
@@ -125,7 +134,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
   }
 
   function refreshChoice() {
-    choice.textContent = active().name + (changed() ? ' *' : '');
+    choice.textContent = setLabel(active()) + (changed() ? ' *' : '');
   }
 
   function renderOptions() {
@@ -135,7 +144,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       option.role = 'option';
       option.setAttribute('aria-selected', String(state.id === set.id));
       option.classList.toggle('highlighted', index === cursor);
-      option.textContent = set.name;
+      option.textContent = setLabel(set);
       option.addEventListener('click', () => select(set));
       return option;
     }));
@@ -156,7 +165,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     }
   }
 
-  function select(set: AssetSet, message?: string) {
+  function select(set: AssetSet, message?: StatusMessage) {
     state.id = set.id;
     state.draft = { ...set.values };
     nameInput.value = state.name = set === defaults ? '' : set.name;
@@ -196,17 +205,25 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     if (!options.hidden && !choice.parentElement!.contains(event.target as Node)) toggleOptions(false);
   });
 
+  function updateExportLabel() {
+    exportGroup.textContent = t('exportGroup', { group: t(group.label) });
+  }
+
+  function groupStatus(key: MessageKey, label: MessageKey): StatusMessage {
+    return () => t(key, { group: t(label) });
+  }
+
   function renderFields() {
     for (const button of groupButtons.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.value === group.id));
     }
     selectGroup(group.id);
-    exportGroup.textContent = 'Exporteer · ' + group.label;
+    updateExportLabel();
     const controls: HTMLElement[] = [];
     for (const field of group.fields) {
       if (field.section) {
         const heading = document.createElement('h3');
-        heading.textContent = field.section;
+        heading.dataset.i18n = field.section;
         controls.push(heading);
       }
       const row = document.createElement('div');
@@ -217,7 +234,8 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       input.value = String(state.draft[field.key]);
       const label = document.createElement('label');
       label.htmlFor = input.id;
-      label.textContent = field.label;
+      label.id = input.id + '-label';
+      label.dataset.i18n = field.label;
 
       function update(value: number | string, previewOnly = false) {
         if (value === state.draft[field.key]) return;
@@ -229,7 +247,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       if (field.type === 'range') {
         const exact = document.createElement('input');
         exact.type = 'number';
-        exact.setAttribute('aria-label', [label.textContent, field.unit].filter(Boolean).join(' '));
+        exact.setAttribute('aria-labelledby', label.id);
         for (const control of [input, exact]) {
           control.min = String(field.min);
           control.max = String(field.max);
@@ -238,7 +256,14 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
         }
         const number = document.createElement('span');
         number.className = 'asset-number';
-        number.append(exact, field.unit);
+        number.append(exact);
+        if (field.unit) {
+          const unit = document.createElement('span');
+          unit.id = input.id + '-unit';
+          unit.textContent = field.unit;
+          number.append(unit);
+          exact.setAttribute('aria-describedby', unit.id);
+        }
         row.append(label, number, input);
         const syncSlider = () => input.style.setProperty('--fill',
           (input.valueAsNumber - field.min) * 100 / (field.max - field.min) + '%');
@@ -276,13 +301,14 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
       controls.push(row);
     }
     fields.replaceChildren(...controls);
+    translateMarkup(fields);
   }
 
   for (const candidate of assetGroups) {
     const button = document.createElement('button');
     button.type = 'button';
     button.value = candidate.id;
-    button.textContent = candidate.label;
+    button.dataset.i18n = candidate.label;
     button.addEventListener('click', () => {
       group = candidate;
       renderFields();
@@ -290,12 +316,14 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     groupButtons.append(button);
   }
 
+  translateMarkup(groupButtons);
+
   function save(name: string, id: string, values: AssetSettings) {
     const set = { name, id, values: { ...values } };
     const index = state.sets.findIndex(existing => existing.id === id);
     if (index < 0) state.sets.push(set);
     else state.sets[index] = set;
-    let message = 'Opgeslagen · ' + name;
+    let message = () => t('savedSet', { name });
     try {
       localStorage.setItem(setPrefix + id, JSON.stringify({ version: assetVersion, ...set }));
     } catch {
@@ -316,30 +344,31 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
     event.preventDefault();
     const name = assetName(nameInput.value);
     if (!name) {
-      status.textContent = 'Vul een naam in voor deze set.';
+      setStatus(() => t('missingSetName'));
+      nameInput.focus();
       return;
     }
     refreshSavedSets();
     const current = active();
     const id = current !== defaults && current.name.toLowerCase() === name.toLowerCase() ? current.id : newId();
     if (hasName(name, id)) {
-      status.textContent = 'Deze naam is al in gebruik. Kies een andere naam.';
+      setStatus(() => t('duplicateSetName'));
       return;
     }
     save(name, id, state.draft);
   });
-  find('asset-reset').addEventListener('click', () => select(defaults, 'Standaardassets hersteld.'));
+  find('asset-reset').addEventListener('click', () => select(defaults, () => t('assetsReset')));
   find('asset-export').addEventListener('click', () => {
-    const name = assetName(nameInput.value) || active().name;
+    const name = assetName(nameInput.value) || setLabel(active());
     download(name, { format: assetSetFormat, version: assetVersion, name, values: state.draft });
-    status.textContent = 'Set geëxporteerd · ' + name;
+    setStatus(() => t('setExported', { name }));
   });
   exportGroup.addEventListener('click', () => {
-    const suffix = ' · ' + group.label;
-    const name = (assetName(nameInput.value) || active().name).slice(0, 60 - suffix.length) + suffix;
+    const suffix = ' · ' + t(group.label);
+    const name = (assetName(nameInput.value) || setLabel(active())).slice(0, 60 - suffix.length) + suffix;
     const values = Object.fromEntries(group.fields.map(({ key }) => [key, state.draft[key]]));
     download(name, { format: singleAssetFormat, version: assetVersion, name, category: group.id, values });
-    status.textContent = 'Asset geëxporteerd · ' + group.label;
+    setStatus(groupStatus('assetExported', group.label));
   });
   find('asset-import').addEventListener('click', () => file.click());
   file.addEventListener('change', async () => {
@@ -354,7 +383,7 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
         state.draft = { ...state.draft, ...imported.values };
         renderFields();
         refreshChoice();
-        commit('Asset toegepast · ' + group.label);
+        commit(groupStatus('assetApplied', group.label));
       } else {
         refreshSavedSets();
         let name = imported.name;
@@ -365,12 +394,18 @@ export function makeAssetEditor(panel: HTMLElement, apply: (values: AssetSetting
         save(name, newId(), { ...defaultAssets, ...imported.values });
       }
     } catch {
-      status.textContent = 'Dit bestand is geen geldige Småland-asset of assetset.';
+      setStatus(() => t('invalidAsset'));
     }
   });
   refreshChoice();
   renderFields();
-  status.textContent = changed() ? 'Gewijzigd · nog niet opgeslagen als set' : 'Wijzigingen zijn direct zichtbaar.';
+  setStatus();
+  onLanguageChange(() => {
+    refreshChoice();
+    if (!options.hidden) renderOptions();
+    updateExportLabel();
+    status.textContent = statusMessage();
+  });
   return {
     get values() { return state.draft; },
     close() {

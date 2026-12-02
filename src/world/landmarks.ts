@@ -1,8 +1,8 @@
 export const towers = [
-  { name: 'Bij het startpad', x: 20, z: 7, angle: .22, height: 1.96 },
-  { name: 'Zuidwestelijke heuvel', x: -88, z: 57.8, angle: 3.30, height: 2.15 },
-  { name: 'Noordoostelijke heuvel', x: 77, z: -100.5, angle: .18, height: 2.30 },
-  { name: 'Noordwestelijke heuvel', x: -121, z: -134.5, angle: -.18, height: 2.10 },
+  { label: 'towerNearTrail' as const, x: 20, z: 7, angle: .22, height: 1.96 },
+  { label: 'towerSouthwest' as const, x: -88, z: 57.8, angle: 3.30, height: 2.15 },
+  { label: 'towerNortheast' as const, x: 77, z: -100.5, angle: .18, height: 2.30 },
+  { label: 'towerNorthwest' as const, x: -121, z: -134.5, angle: -.18, height: 2.10 },
 ];
 
 export const dock = { x: -2.75, z: -25.5, length: 8.5, width: 1.45, rise: .32 };

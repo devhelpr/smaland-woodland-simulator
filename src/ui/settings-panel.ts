@@ -1,26 +1,27 @@
 import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting, type SkyMode } from '../rendering/weather';
 import { element } from './dom';
+import { translateMarkup, type MessageKey } from './i18n';
 
-const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | 'aurora'; label: string; min: number; max: number; suffix: string }[] = [
-  { key: 'auroraBrightness', section: 'aurora', label: 'Helderheid', min: 0, max: 150, suffix: '%' },
-  { key: 'auroraWidth', section: 'aurora', label: 'Dikte van de lichtbanden', min: 50, max: 150, suffix: '%' },
-  { key: 'auroraRays', section: 'aurora', label: 'Verticale stralen', min: 0, max: 100, suffix: '%' },
-  { key: 'auroraViolet', section: 'aurora', label: 'Paarse gloed', min: 0, max: 100, suffix: '%' },
-  { key: 'auroraSpeed', section: 'aurora', label: 'Bewegingssnelheid', min: 0, max: 200, suffix: '%' },
-  { key: 'sun', section: 'sky', label: 'Zonhoogte', min: 0, max: 75, suffix: '°' },
-  { key: 'light', section: 'sky', label: 'Direct zonlicht', min: 0, max: 100, suffix: '%' },
-  { key: 'sunGlow', section: 'sky', label: 'Zonnegloed', min: 0, max: 100, suffix: '%' },
-  { key: 'upperDarkness', section: 'sky', label: 'Donkerte bovenlucht', min: 0, max: 100, suffix: '%' },
-  { key: 'horizonWarmth', section: 'sky', label: 'Oranje horizon', min: 0, max: 100, suffix: '%' },
-  { key: 'turbidity', section: 'sky', label: 'Luchtwaas (turbiditeit)', min: 1, max: 10, suffix: '' },
-  { key: 'fog', section: 'weather', label: 'Mist', min: 0, max: 100, suffix: '%' },
-  { key: 'clouds', section: 'weather', label: 'Wolken', min: 0, max: 100, suffix: '%' },
-  { key: 'wind', section: 'weather', label: 'Wind', min: 0, max: 100, suffix: '%' },
-  { key: 'trees', section: 'land', label: 'Boomdichtheid', min: 12, max: 100, suffix: '%' },
-  { key: 'moss', section: 'land', label: 'Mosbedekking', min: 0, max: 100, suffix: '%' },
-  { key: 'plants', section: 'land', label: 'Onderbegroeiing', min: 0, max: 100, suffix: '%' },
-  { key: 'saturation', section: 'color', label: 'Verzadiging', min: 0, max: 200, suffix: '%' },
-  { key: 'vibrance', section: 'color', label: 'Vibrance', min: -100, max: 100, suffix: '%' },
+const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | 'aurora'; label: MessageKey; min: number; max: number; suffix: string }[] = [
+  { key: 'auroraBrightness', section: 'aurora', label: 'settingAuroraBrightness', min: 0, max: 150, suffix: '%' },
+  { key: 'auroraWidth', section: 'aurora', label: 'settingAuroraWidth', min: 50, max: 150, suffix: '%' },
+  { key: 'auroraRays', section: 'aurora', label: 'settingAuroraRays', min: 0, max: 100, suffix: '%' },
+  { key: 'auroraViolet', section: 'aurora', label: 'settingAuroraViolet', min: 0, max: 100, suffix: '%' },
+  { key: 'auroraSpeed', section: 'aurora', label: 'settingAuroraSpeed', min: 0, max: 200, suffix: '%' },
+  { key: 'sun', section: 'sky', label: 'settingSun', min: 0, max: 75, suffix: '°' },
+  { key: 'light', section: 'sky', label: 'settingLight', min: 0, max: 100, suffix: '%' },
+  { key: 'sunGlow', section: 'sky', label: 'settingSunGlow', min: 0, max: 100, suffix: '%' },
+  { key: 'upperDarkness', section: 'sky', label: 'settingUpperDarkness', min: 0, max: 100, suffix: '%' },
+  { key: 'horizonWarmth', section: 'sky', label: 'settingHorizonWarmth', min: 0, max: 100, suffix: '%' },
+  { key: 'turbidity', section: 'sky', label: 'settingTurbidity', min: 1, max: 10, suffix: '' },
+  { key: 'fog', section: 'weather', label: 'settingFog', min: 0, max: 100, suffix: '%' },
+  { key: 'clouds', section: 'weather', label: 'settingClouds', min: 0, max: 100, suffix: '%' },
+  { key: 'wind', section: 'weather', label: 'settingWind', min: 0, max: 100, suffix: '%' },
+  { key: 'trees', section: 'land', label: 'settingTrees', min: 12, max: 100, suffix: '%' },
+  { key: 'moss', section: 'land', label: 'settingMoss', min: 0, max: 100, suffix: '%' },
+  { key: 'plants', section: 'land', label: 'settingPlants', min: 0, max: 100, suffix: '%' },
+  { key: 'saturation', section: 'color', label: 'settingSaturation', min: 0, max: 200, suffix: '%' },
+  { key: 'vibrance', section: 'color', label: 'settingVibrance', min: -100, max: 100, suffix: '%' },
 ];
 
 export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQualityChange: (quality: Quality) => void,
@@ -53,11 +54,12 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   for (const { key, section, label, min, max } of fields) {
     const row = document.createElement('div');
     row.className = 'setting';
-    row.innerHTML = `<label for="setting-${key}">${label}</label><output for="setting-${key}"></output>
+    row.innerHTML = `<label for="setting-${key}" data-i18n="${label}"></label><output for="setting-${key}"></output>
       <input type="range" id="setting-${key}" min="${min}" max="${max}" step="1">`;
     const input = row.querySelector('input')!;
     const output = row.querySelector('output')!;
     inputs.set(key, { input, output });
+    translateMarkup(row);
     element(`${section}-settings`).append(row);
     input.addEventListener('input', () => {
       config[key] = input.valueAsNumber;

@@ -3,11 +3,13 @@ import { makeWalkSession } from './gameplay/walk-session';
 import { makeForestView } from './rendering/forest-view';
 import type { Quality, Setting } from './rendering/weather';
 import { element } from './ui/dom';
+import { bindLanguageToggle } from './ui/i18n';
 import { mountIcons } from './ui/icons';
 import { makeSettingsPanel } from './ui/settings-panel';
 import { bindPanels, makeShell, waitForPaint } from './ui/shell';
 
 mountIcons();
+bindLanguageToggle();
 const app = element('app');
 const canvas = element<HTMLCanvasElement>('forest');
 const shell = makeShell(app);
@@ -40,7 +42,7 @@ async function startSimulator() {
   window.addEventListener('resize', view.resize);
   applyQuality(settings.quality);
   applySettings();
-  shell.progress(95, 'Eerste beeld renderen…');
+  shell.progress(95, 'loadingFirstFrame');
   await waitForPaint();
 
   let lastTime = performance.now();
@@ -66,7 +68,7 @@ async function startSimulator() {
     session.pause();
     setReady(false);
     assets.preview.setOpen(false);
-    shell.message('De 3D-weergave is onderbroken. Herlaad de pagina om verder te gaan.', false);
+    shell.message('contextLost', false);
   });
   canvas.addEventListener('webglcontextrestored', () => {
     setReady(true);

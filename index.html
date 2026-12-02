@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#171b15">
-    <meta name="description" content="Wandel door een procedureel bos in Småland en stel het landschap en het licht live af.">
-    <title>Småland — Bossimulator</title>
+    <meta name="description" content="Walk through a procedural woodland in Småland and adjust the landscape and lighting as you go." data-i18n-content="pageDescription">
+    <title data-i18n="pageTitle">Småland — Woodland Simulator</title>
     <link rel="stylesheet" href="/src/ui/style.css">
   </head>
   <body>
@@ -16,166 +16,168 @@
       </symbol>
     </svg>
     <main id="app" aria-busy="true" inert>
-      <canvas id="forest" tabindex="-1" aria-label="Interactief driedimensionaal wandelbos"></canvas>
+      <canvas id="forest" tabindex="-1" aria-label="Interactive 3D woodland" data-i18n-aria-label="forestCanvas"></canvas>
       <div class="shade" aria-hidden="true"></div>
       <header class="top">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true"><svg><use href="#simulator-icon"></use></svg></div>
-          <div><strong>SMÅLAND</strong><span>BOSSIMULATOR</span></div>
+          <div><strong>SMÅLAND</strong><span data-i18n="brand">WOODLAND SIMULATOR</span></div>
         </div>
         <div class="tools">
-          <button id="help" class="icon-button" type="button" title="Bediening" aria-label="Bediening" data-icon="help"></button>
-          <button id="fullscreen" class="icon-button" type="button" title="Volledig scherm" aria-label="Volledig scherm" data-icon="maximize"></button>
-          <button id="edit-assets" class="icon-button asset-toggle" type="button" aria-controls="asset-panel" aria-expanded="false" data-icon="layers">Assets</button>
-          <button id="settings" class="icon-button active" type="button" title="Instellingen" aria-label="Instellingen" aria-controls="panel" aria-expanded="true" data-icon="sliders"></button>
+          <button data-language-toggle class="icon-button language-toggle" type="button" lang="nl" title="Schakel over naar Nederlands" aria-label="Schakel over naar Nederlands">NL</button>
+          <button id="help" class="icon-button" type="button" title="Controls" data-i18n-title="controls" aria-label="Controls" data-i18n-aria-label="controls" data-icon="help"></button>
+          <button id="fullscreen" class="icon-button" type="button" title="Fullscreen" aria-label="Fullscreen" data-icon="maximize"></button>
+          <button id="edit-assets" class="icon-button asset-toggle" type="button" aria-controls="asset-panel" aria-expanded="false" data-icon="layers" aria-label="Assets" data-i18n-aria-label="assets"><span data-i18n="assets">Assets</span></button>
+          <button id="settings" class="icon-button active" type="button" title="Settings" data-i18n-title="settings" aria-label="Settings" data-i18n-aria-label="settings" aria-controls="panel" aria-expanded="true" data-icon="sliders"></button>
         </div>
       </header>
 
-      <aside id="panel" aria-label="Bosinstellingen">
+      <aside id="panel" aria-label="Forest settings" data-i18n-aria-label="forestSettings">
         <div class="panel-title">
           <span class="section-icon" data-icon="sliders" aria-hidden="true"></span>
-          <h2>Bosinstellingen</h2>
-          <button id="close-settings" class="bare" type="button" title="Paneel sluiten" aria-label="Paneel sluiten" data-icon="close"></button>
+          <h2 data-i18n="forestSettings">Forest settings</h2>
+          <button id="close-settings" class="bare" type="button" title="Close panel" data-i18n-title="closePanel" aria-label="Close panel" data-i18n-aria-label="closePanel" data-icon="close"></button>
         </div>
         <div class="panel-content">
           <section class="setting-section">
-            <h3>Sfeer</h3>
-            <div id="presets" class="presets" aria-label="Sfeerpresets">
-              <button type="button" data-preset="morning" data-icon="sunrise">Ochtend</button>
-              <button type="button" data-preset="day" data-icon="sun">Middag</button>
-              <button type="button" data-preset="goldenHour" data-icon="sunset">Golden hour</button>
-              <button type="button" data-preset="overcast" data-icon="cloud">Bewolkt</button>
-              <button type="button" data-preset="autumn" data-icon="leaf">Herfst · Golden hour</button>
-              <button id="night-mode" type="button" aria-pressed="false" data-icon="moon">Heldere nacht</button>
-              <button id="aurora-mode" type="button" aria-pressed="false" data-icon="aurora" title="Kijk naar het noorden">Noorderlicht</button>
+            <h3 data-i18n="atmosphere">Atmosphere</h3>
+            <div id="presets" class="presets" aria-label="Atmosphere presets" data-i18n-aria-label="weatherPresets">
+              <button type="button" data-preset="morning" data-icon="sunrise" data-i18n="morning">Morning</button>
+              <button type="button" data-preset="day" data-icon="sun" data-i18n="midday">Midday</button>
+              <button type="button" data-preset="goldenHour" data-icon="sunset" data-i18n="goldenHour">Golden hour</button>
+              <button type="button" data-preset="overcast" data-icon="cloud" data-i18n="overcast">Overcast</button>
+              <button type="button" data-preset="autumn" data-icon="leaf" data-i18n="autumn">Autumn · Golden hour</button>
+              <button id="night-mode" type="button" aria-pressed="false" data-icon="moon" data-i18n="clearNight">Clear night</button>
+              <button id="aurora-mode" type="button" aria-pressed="false" data-icon="aurora" title="Look north" data-i18n-title="lookNorth" data-i18n="aurora">Northern lights</button>
             </div>
           </section>
           <section id="aurora-controls" class="setting-section" hidden>
-            <h3><span data-icon="aurora" aria-hidden="true"></span> Noorderlicht</h3>
+            <h3 data-i18n="aurora"><span data-icon="aurora" aria-hidden="true"></span> Northern lights</h3>
             <div id="aurora-settings"></div>
           </section>
           <section class="setting-section">
-            <h3><span data-icon="sun" aria-hidden="true"></span> Zon &amp; lucht</h3>
+            <h3 data-i18n="sunAndSky"><span data-icon="sun" aria-hidden="true"></span> Sun &amp; sky</h3>
             <div id="sky-settings"></div>
           </section>
           <section class="setting-section">
-            <h3><span data-icon="cloud" aria-hidden="true"></span> Weer</h3>
+            <h3 data-i18n="weather"><span data-icon="cloud" aria-hidden="true"></span> Weather</h3>
             <div class="presets">
-              <button id="winter-snow" type="button" aria-pressed="false" data-icon="snowflake">Wintersneeuw</button>
+              <button id="winter-snow" type="button" aria-pressed="false" data-icon="snowflake" data-i18n="winterSnow">Winter snow</button>
             </div>
             <div id="weather-settings"></div>
           </section>
           <section class="setting-section">
-            <h3><span data-icon="leaf" aria-hidden="true"></span> Landschap</h3>
+            <h3 data-i18n="landscape"><span data-icon="leaf" aria-hidden="true"></span> Landscape</h3>
             <div id="land-settings"></div>
           </section>
           <section class="setting-section">
-            <h3><span data-icon="colors" aria-hidden="true"></span> Kleurfilter</h3>
+            <h3 data-i18n="colorFilter"><span data-icon="colors" aria-hidden="true"></span> Color filter</h3>
             <div id="color-settings"></div>
           </section>
           <section class="setting-section graphics">
-            <label for="quality"><span data-icon="layers" aria-hidden="true"></span> Beeldkwaliteit</label>
+            <label for="quality" data-i18n="graphics"><span data-icon="layers" aria-hidden="true"></span> Graphics quality</label>
             <select id="quality">
-              <option value="low">Laag</option>
-              <option value="balanced" selected>Gebalanceerd</option>
-              <option value="high">Hoog</option>
+              <option value="low" data-i18n="low">Low</option>
+              <option value="balanced" selected data-i18n="balanced">Balanced</option>
+              <option value="high" data-i18n="high">High</option>
             </select>
           </section>
         </div>
         <div class="panel-footer">
-          <button id="reset" type="button" data-icon="reset">Herstel standaard</button>
+          <button id="reset" type="button" data-icon="reset" data-i18n="resetDefaults">Restore defaults</button>
         </div>
       </aside>
 
       <aside id="asset-panel" aria-labelledby="asset-title" hidden>
         <div class="panel-title">
           <span class="section-icon" data-icon="layers" aria-hidden="true"></span>
-          <h2 id="asset-title">Asseteditor</h2>
-          <button id="asset-isolate" type="button" aria-pressed="false" aria-controls="asset-stage" disabled>Los bekijken</button>
-          <button id="close-assets" class="bare" type="button" aria-label="Asseteditor sluiten" data-icon="close"></button>
+          <h2 id="asset-title" data-i18n="assetEditor">Asset editor</h2>
+          <button id="asset-isolate" type="button" aria-pressed="false" aria-controls="asset-stage" disabled>Preview asset</button>
+          <button id="close-assets" class="bare" type="button" aria-label="Close asset editor" data-i18n-aria-label="closeAssetEditor" data-icon="close"></button>
         </div>
         <div class="panel-content">
           <section class="asset-library" aria-labelledby="asset-library-title">
-            <h3 id="asset-library-title">Assetsets</h3>
+            <h3 id="asset-library-title" data-i18n="assetSets">Asset sets</h3>
             <div class="asset-picker">
-              <button id="asset-choice" role="combobox" type="button" aria-label="Actieve assetset" aria-haspopup="listbox" aria-controls="asset-options" aria-expanded="false"></button>
-              <div id="asset-options" role="listbox" aria-label="Assetsets" hidden></div>
+              <button id="asset-choice" role="combobox" type="button" aria-label="Active asset set" data-i18n-aria-label="activeSet" aria-haspopup="listbox" aria-controls="asset-options" aria-expanded="false"></button>
+              <div id="asset-options" role="listbox" aria-label="Asset sets" data-i18n-aria-label="assetSets" hidden></div>
             </div>
-            <form id="asset-save">
-              <input id="asset-name" type="text" aria-label="Naam van set" placeholder="Naam van set" maxlength="60" autocomplete="off" required>
-              <button type="submit">Opslaan</button>
+            <form id="asset-save" novalidate>
+              <input id="asset-name" type="text" aria-label="Set name" data-i18n-aria-label="setName" placeholder="Set name" data-i18n-placeholder="setName" maxlength="60" autocomplete="off" required>
+              <button type="submit" data-i18n="save">Save</button>
             </form>
             <div class="asset-actions">
-              <button id="asset-import" type="button">Importeren</button>
-              <button id="asset-export" type="button">Exporteer set</button>
+              <button id="asset-import" type="button" data-i18n="import">Import</button>
+              <button id="asset-export" type="button" data-i18n="exportSet">Export set</button>
               <input id="asset-file" type="file" accept=".json,application/json" hidden>
             </div>
             <p id="asset-status" role="status"></p>
           </section>
-          <div class="asset-actions asset-viewpoints" aria-label="Kijkpunt" role="group">
-            <button id="asset-forest-view" type="button" disabled>Bospad</button>
-            <button id="asset-lake-view" type="button" disabled>Meeroever</button>
+          <div class="asset-actions asset-viewpoints" aria-label="Viewpoint" data-i18n-aria-label="viewpoint" role="group">
+            <button id="asset-forest-view" type="button" disabled data-i18n="forestTrail">Forest trail</button>
+            <button id="asset-lake-view" type="button" disabled data-i18n="lakeshore">Lakeshore</button>
           </div>
-          <div id="asset-groups" role="group" aria-label="Soort asset"></div>
+          <div id="asset-groups" role="group" aria-label="Asset category" data-i18n-aria-label="assetCategory"></div>
           <div id="asset-fields"></div>
           <button id="asset-export-group" type="button"></button>
         </div>
         <div class="panel-footer">
-          <button id="asset-reset" type="button" data-icon="reset">Herstel standaard</button>
+          <button id="asset-reset" type="button" data-icon="reset" data-i18n="resetDefaults">Restore defaults</button>
         </div>
       </aside>
 
-      <section id="asset-stage" aria-label="Losse 3D-preview" hidden>
+      <section id="asset-stage" aria-label="Isolated 3D preview" data-i18n-aria-label="assetPreview" hidden>
         <div class="asset-stage-tools">
           <details id="asset-model-picker">
             <summary id="asset-model-name"></summary>
-            <div id="asset-model-options" role="group" aria-label="Kies een model"></div>
+            <div id="asset-model-options" role="group" aria-label="Choose a model" data-i18n-aria-label="chooseModel"></div>
           </details>
-          <button id="asset-foliage" type="button" aria-pressed="true">Blad tonen</button>
-          <button id="asset-frame" type="button" aria-label="Camerastand herstellen" title="Camerastand herstellen" data-icon="reset"></button>
+          <button id="asset-foliage" type="button" aria-pressed="true" data-i18n="showFoliage">Show foliage</button>
+          <button id="asset-frame" type="button" aria-label="Reset camera" data-i18n-aria-label="resetCamera" title="Reset camera" data-i18n-title="resetCamera" data-icon="reset"></button>
         </div>
-        <div id="asset-orbit" tabindex="0" aria-label="3D-model draaien met pijltjestoetsen en zoomen met plus of min"></div>
-        <p class="asset-stage-hint">Sleep of gebruik de pijltjes om te draaien. Zoom met scroll of + / −.</p>
+        <div id="asset-orbit" tabindex="0" aria-label="Use the arrow keys to rotate the 3D model and plus or minus to zoom" data-i18n-aria-label="orbitControls"></div>
+        <p class="asset-stage-hint" data-i18n="orbitHint">Drag or use the arrow keys to rotate. Scroll or press + / − to zoom.</p>
       </section>
 
       <section id="intro" aria-labelledby="intro-title">
-        <div class="place"><span data-icon="pin" aria-hidden="true"></span> HOLMAHULT, ZWEDEN</div>
-        <h1 id="intro-title">Het bos<br>van Småland<span>.</span></h1>
-        <p>Wandel tussen de sparren, over de bemoste bosbodem en langs de oever.</p>
+        <div class="place" data-i18n="place"><span data-icon="pin" aria-hidden="true"></span> HOLMAHULT, SWEDEN</div>
+        <h1 id="intro-title"><span data-i18n="introLineOne">The woods</span><br><span data-i18n="introLineTwo">of Småland</span><span class="intro-period">.</span></h1>
+        <p data-i18n="intro">Walk among the spruces, across the mossy forest floor and along the shore.</p>
         <div class="intro-actions">
-          <button id="walk" type="button" data-icon="footprints" disabled>Begin de wandeling</button>
-          <button id="adventure-entry" type="button" data-icon="lantern" disabled>Speel het avontuur</button>
-          <button id="lake-view" type="button" data-icon="water" disabled>Naar het meer</button>
-          <button id="towers-view" type="button" aria-haspopup="dialog" aria-controls="tower-dialog" data-icon="pin" disabled>Naar de jachttorens</button>
-          <button id="sunset-view" type="button" data-icon="sunset" hidden disabled>Bekijk zonsondergang</button>
+          <button id="walk" type="button" data-icon="footprints" disabled>Start walking</button>
+          <button id="adventure-entry" type="button" data-icon="lantern" disabled data-i18n="playAdventure">Play the adventure</button>
+          <button id="lake-view" type="button" data-icon="water" disabled data-i18n="goToLake">Go to the lake</button>
+          <button id="towers-view" type="button" aria-haspopup="dialog" aria-controls="tower-dialog" data-icon="pin" disabled data-i18n="goToTowers">Go to the hunting towers</button>
+          <button id="sunset-view" type="button" data-icon="sunset" hidden disabled data-i18n="watchSunset">Watch the sunset</button>
         </div>
       </section>
       <section id="adventure-menu" role="dialog" aria-modal="true" aria-labelledby="adventure-title" hidden>
         <div class="adventure-card">
           <header class="adventure-card-header">
             <span class="adventure-emblem" data-icon="lantern" aria-hidden="true"></span>
-            <div><p class="adventure-kicker">Avontuur in Holmahult</p><h2 id="adventure-title">Het laatste dwaallicht</h2></div>
+            <div><p class="adventure-kicker" data-i18n="adventureKicker">An adventure in Holmahult</p><h2 id="adventure-title">The Last Will-o’-the-Wisp</h2></div>
           </header>
           <p id="adventure-summary"></p>
           <p id="adventure-memory" hidden></p>
-          <p id="adventure-instructions">Volg het licht op je kaart. Elke scherf herstelt één leven. Druk op <kbd>E</kbd> of tik op <strong>Lichtpuls</strong> om wachters dichtbij terug te drijven.</p>
+          <p id="adventure-instructions"><span data-i18n="adventureInstructionsStart">Follow the light on your map. Each shard restores one heart. Press</span> <kbd>E</kbd> <span data-i18n="orTap">or tap</span> <strong data-i18n="lightPulse">Light pulse</strong> <span data-i18n="adventureInstructionsEnd">to drive back nearby watchers.</span></p>
           <dl id="adventure-results" hidden>
-            <div><dt>Score</dt><dd id="adventure-final-score"></dd></div>
-            <div><dt>Tijd</dt><dd id="adventure-final-time"></dd></div>
-            <div><dt>Record</dt><dd id="adventure-record"></dd></div>
+            <div><dt data-i18n="score">Score</dt><dd id="adventure-final-score"></dd></div>
+            <div><dt data-i18n="time">Time</dt><dd id="adventure-final-time"></dd></div>
+            <div><dt data-i18n="record">Best score</dt><dd id="adventure-record"></dd></div>
           </dl>
           <div class="adventure-actions">
-            <button id="adventure-play" type="button">Steek je lantaarn aan</button>
-            <button id="adventure-exit" type="button">Naar de simulator</button>
+            <button id="adventure-play" type="button">Light your lantern</button>
+            <button id="adventure-exit" type="button" data-i18n="returnToSimulator">Return to the simulator</button>
+            <button data-language-toggle class="language-toggle" type="button" lang="nl" title="Schakel over naar Nederlands" aria-label="Schakel over naar Nederlands">NL</button>
           </div>
         </div>
       </section>
-      <section id="adventure-hud" aria-label="Avontuurstatus" hidden>
+      <section id="adventure-hud" aria-label="Adventure status" data-i18n-aria-label="adventureStatus" hidden>
         <div class="adventure-stats">
-          <span><small>Leven</small><span id="adventure-health"></span></span>
-          <span><small>Scherven</small><span id="adventure-shards"></span></span>
-          <span><small>Tijd over</small><span id="adventure-time"></span></span>
-          <span><small>Score</small><span id="adventure-score"></span></span>
+          <span><small data-i18n="health">Health</small><span id="adventure-health"></span></span>
+          <span><small data-i18n="shards">Shards</small><span id="adventure-shards"></span></span>
+          <span><small data-i18n="timeLeft">Time left</small><span id="adventure-time"></span></span>
+          <span><small data-i18n="score">Score</small><span id="adventure-score"></span></span>
         </div>
         <div class="adventure-objective">
           <span id="adventure-direction" aria-hidden="true">↑</span>
@@ -187,83 +189,83 @@
       <div id="adventure-hit" aria-hidden="true" hidden></div>
       <div id="reticle" aria-hidden="true" hidden></div>
       <div id="touch-controls" hidden>
-        <div id="touch-pad" aria-label="Looprichting">
-          <button type="button" data-move="KeyW" aria-label="Vooruit">↑</button>
-          <button type="button" data-move="KeyA" aria-label="Links">←</button>
-          <button type="button" data-move="KeyS" aria-label="Achteruit">↓</button>
-          <button type="button" data-move="KeyD" aria-label="Rechts">→</button>
+        <div id="touch-pad" aria-label="Movement direction" data-i18n-aria-label="movementDirection">
+          <button type="button" data-move="KeyW" aria-label="Forward" data-i18n-aria-label="forward">↑</button>
+          <button type="button" data-move="KeyA" aria-label="Left" data-i18n-aria-label="left">←</button>
+          <button type="button" data-move="KeyS" aria-label="Backward" data-i18n-aria-label="backward">↓</button>
+          <button type="button" data-move="KeyD" aria-label="Right" data-i18n-aria-label="right">→</button>
         </div>
         <div class="touch-actions">
-          <button id="flashlight-touch" class="icon-button" type="button" aria-label="Zaklamp" aria-pressed="false" data-icon="flashlight" hidden></button>
+          <button id="flashlight-touch" class="icon-button" type="button" aria-label="Flashlight" data-i18n-aria-label="flashlight" aria-pressed="false" data-icon="flashlight" hidden></button>
           <div id="adventure-touch-actions" hidden>
-            <button id="adventure-pulse" type="button" data-icon="lantern"><span id="adventure-pulse-label">Lichtpuls</span></button>
-            <button id="adventure-sprint" type="button" data-move="ShiftLeft">Rennen</button>
+            <button id="adventure-pulse" type="button" data-icon="lantern"><span id="adventure-pulse-label">Light pulse</span></button>
+            <button id="adventure-sprint" type="button" data-move="ShiftLeft" data-i18n="run">Run</button>
           </div>
-          <button id="stop-touch" type="button" class="icon-button" aria-label="Pauzeren" data-icon="pause"></button>
+          <button id="stop-touch" type="button" class="icon-button" aria-label="Pause" data-i18n-aria-label="pause" data-icon="pause"></button>
         </div>
       </div>
 
-      <aside class="minimap" aria-label="Minikaart">
+      <aside class="minimap" aria-label="Minimap" data-i18n-aria-label="minimap">
         <div class="minimap-heading">
-          <span>Minikaart</span>
-          <button id="minimap-toggle" type="button" aria-pressed="false" title="Wissel kaartweergave (M)">Overzicht</button>
+          <span data-i18n="minimap">Minimap</span>
+          <button id="minimap-toggle" type="button" aria-pressed="false" title="Toggle map view (M)" data-i18n-title="mapToggle" data-i18n="overview">Overview</button>
         </div>
         <div class="minimap-view">
-          <canvas id="minimap" width="400" height="400" role="img" aria-label="Noordgerichte terreinplattegrond. De pijl toont je positie en kijkrichting."></canvas>
+          <canvas id="minimap" width="400" height="400" role="img" aria-label="North-up terrain map. The arrow shows your position and which way you are facing." data-i18n-aria-label="mapDescription"></canvas>
           <span class="minimap-north" aria-hidden="true">N</span>
         </div>
-        <ul class="minimap-legend" aria-label="Kaartlegenda">
-          <li><span class="map-water" aria-hidden="true"></span>Water</li>
-          <li><span class="map-trail" aria-hidden="true"></span>Pad</li>
-          <li><span aria-hidden="true">◆</span>Zwerfkei</li>
-          <li><span aria-hidden="true">■</span>Steiger</li>
-          <li><span aria-hidden="true">▥</span>Brug</li>
-          <li><span aria-hidden="true">▲</span>Jachttoren</li>
-          <li id="adventure-map-key" hidden><span aria-hidden="true">✦</span>Doel</li>
+        <ul class="minimap-legend" aria-label="Map legend" data-i18n-aria-label="mapLegend">
+          <li data-i18n="water"><span class="map-water" aria-hidden="true"></span>Water</li>
+          <li data-i18n="trail"><span class="map-trail" aria-hidden="true"></span>Trail</li>
+          <li data-i18n="boulder"><span aria-hidden="true">◆</span>Boulder</li>
+          <li data-i18n="dock"><span aria-hidden="true">■</span>Dock</li>
+          <li data-i18n="bridge"><span aria-hidden="true">▥</span>Bridge</li>
+          <li data-i18n="tower"><span aria-hidden="true">▲</span>Hunting tower</li>
+          <li id="adventure-map-key" hidden data-i18n="objective"><span aria-hidden="true">✦</span>Objective</li>
         </ul>
       </aside>
 
       <footer class="hud">
         <div class="controls-hint">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Lopen</span>
-          <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><kbd data-icon="mouse" aria-label="Muis"></kbd> Kijken</span>
-          <span><kbd>Shift</kbd> Rennen</span>
-          <span id="flashlight-hint" hidden><kbd>F</kbd> Zaklamp</span>
-          <span><kbd>Esc</kbd> Pauze</span>
+          <span data-i18n="walk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+          <span data-i18n="look"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><kbd data-icon="mouse" aria-label="Mouse" data-i18n-aria-label="mouse"></kbd> Look</span>
+          <span data-i18n="run"><kbd>Shift</kbd> Run</span>
+          <span id="flashlight-hint" hidden data-i18n="flashlight"><kbd>F</kbd> Flashlight</span>
+          <span data-i18n="pauseHint"><kbd>Esc</kbd> Pause</span>
         </div>
-        <div class="touch-hint">Sleep om rond te kijken</div>
-        <div class="orientation" aria-label="Oriëntatie"><i id="heading" data-icon="compass" aria-hidden="true"></i><span id="bearing">N · 0°</span></div>
+        <div class="touch-hint" data-i18n="touchLook">Drag to look around</div>
+        <div class="orientation" aria-label="Orientation" data-i18n-aria-label="orientation"><i id="heading" data-icon="compass" aria-hidden="true"></i><span id="bearing">N · 0°</span></div>
       </footer>
       <div id="notice" role="status" hidden></div>
       <dialog id="tower-dialog" aria-labelledby="tower-dialog-title">
-        <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
-        <h2 id="tower-dialog-title">Jachttorens</h2>
+        <form method="dialog"><button type="submit" class="bare" aria-label="Close" data-i18n-aria-label="close" data-icon="close"></button></form>
+        <h2 id="tower-dialog-title" data-i18n="towers">Hunting towers</h2>
         <div id="tower-destinations"></div>
       </dialog>
       <dialog id="help-dialog">
-        <form method="dialog"><button type="submit" class="bare" aria-label="Sluiten" data-icon="close"></button></form>
-        <h2>Bediening</h2>
+        <form method="dialog"><button type="submit" class="bare" aria-label="Close" data-i18n-aria-label="close" data-icon="close"></button></form>
+        <h2 data-i18n="controls">Controls</h2>
         <dl>
-          <dt>W A S D</dt><dd>Vooruit, achteruit en opzij lopen</dd>
-          <dt>Pijltjestoetsen / muis / slepen</dt><dd>Rondkijken</dd>
-          <dt>Shift</dt><dd>Rennen</dd>
-          <dt>Esc</dt><dd>Pauzeren</dd>
-          <dt>M</dt><dd>Wisselen tussen minikaart en overzicht</dd>
-          <dt>F</dt><dd>Zaklamp aan of uit tijdens een heldere nacht</dd>
-          <dt>R</dt><dd>Terug naar het startpunt</dd>
+          <dt>W A S D</dt><dd data-i18n="controlsMove">Move forward, backward and sideways</dd>
+          <dt data-i18n="controlsLookInput">Arrow keys / mouse / drag</dt><dd data-i18n="controlsLook">Look around</dd>
+          <dt>Shift</dt><dd data-i18n="run">Run</dd>
+          <dt>Esc</dt><dd data-i18n="pause">Pause</dd>
+          <dt>M</dt><dd data-i18n="controlsMap">Switch between the minimap and overview</dd>
+          <dt>F</dt><dd data-i18n="controlsFlashlight">Toggle the flashlight on a clear night</dd>
+          <dt>R</dt><dd data-i18n="controlsReset">Return to the starting point</dd>
         </dl>
-        <p>Op een aanraakscherm gebruik je de pijltjes om te lopen. Sleep over het bos om rond te kijken.</p>
+        <p data-i18n="controlsTouch">On a touchscreen, use the arrows to walk. Drag across the forest to look around.</p>
       </dialog>
     </main>
     <div id="forest-loading">
       <section class="loading-card" aria-labelledby="loading-title">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true"><svg><use href="#simulator-icon"></use></svg></div>
-          <div><strong>SMÅLAND</strong><span>BOSSIMULATOR</span></div>
+          <div><strong>SMÅLAND</strong><span data-i18n="brand">WOODLAND SIMULATOR</span></div>
         </div>
-        <h2 id="loading-title">Bos laden</h2>
+        <h2 id="loading-title">Loading the forest</h2>
         <div class="loading-details">
-          <p id="loading-stage" role="status">Simulator voorbereiden…</p>
+          <p id="loading-stage" role="status">Preparing the simulator…</p>
           <span id="loading-percent" aria-hidden="true">0%</span>
         </div>
         <progress id="loading-progress" max="100" value="0" aria-labelledby="loading-title"></progress>

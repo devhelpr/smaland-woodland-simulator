@@ -1,17 +1,26 @@
 import { element } from './dom';
 import { drawIcon } from './icons';
+import { onLanguageChange, t, type MessageKey } from './i18n';
+
+export type LoadingProgress = (value: number, stage?: MessageKey) => void;
 
 export function makeShell(app: HTMLElement) {
   const notice = element('notice');
   const loading = element('forest-loading');
+  const loadingTitle = element('loading-title');
   const loadingStage = element('loading-stage');
   const loadingPercent = element('loading-percent');
   const loadingProgress = element<HTMLProgressElement>('loading-progress');
 
   let noticeTimer = 0;
-  function message(value: string, disappear = true) {
+  let noticeKey: MessageKey | undefined;
+  let stageKey: MessageKey = 'loadingSetup';
+  let titleKey: MessageKey = 'loadingTitle';
+
+  function message(key: MessageKey, disappear = true) {
     clearTimeout(noticeTimer);
-    notice.textContent = value;
+    noticeKey = key;
+    notice.textContent = t(key);
     notice.hidden = false;
     if (disappear) noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 4600);
   }
@@ -23,26 +32,41 @@ export function makeShell(app: HTMLElement) {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await app.requestFullscreen();
     } catch {
-      message('Volledig scherm is hier niet beschikbaar.');
+      message('fullscreenUnavailable');
     }
   });
-  document.addEventListener('fullscreenchange', () => {
-    const active = Boolean(document.fullscreenElement);
-    fullscreen.title = active ? 'Volledig scherm verlaten' : 'Volledig scherm';
+  function updateFullscreenLabel() {
+    fullscreen.title = t(document.fullscreenElement ? 'exitFullscreen' : 'fullscreen');
     fullscreen.setAttribute('aria-label', fullscreen.title);
-    drawIcon(fullscreen, active ? 'minimize' : 'maximize');
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    updateFullscreenLabel();
+    drawIcon(fullscreen, document.fullscreenElement ? 'minimize' : 'maximize');
   });
+
+  function updateLanguage() {
+    updateFullscreenLabel();
+    loadingTitle.textContent = t(titleKey);
+    loadingStage.textContent = t(stageKey);
+    if (!notice.hidden && noticeKey) notice.textContent = t(noticeKey);
+  }
+  updateLanguage();
+  onLanguageChange(updateLanguage);
 
   function hideNotice() {
     clearTimeout(noticeTimer);
     notice.hidden = true;
   }
 
-  function progress(value: number, stage?: string) {
-    if (stage !== undefined) loadingStage.textContent = stage;
+  const progress: LoadingProgress = (value, stage) => {
+    if (stage !== undefined) {
+      stageKey = stage;
+      loadingStage.textContent = t(stageKey);
+    }
     loadingProgress.value = value;
     loadingPercent.textContent = `${value}%`;
-  }
+  };
 
   function finishLoading() {
     app.inert = false;
@@ -52,8 +76,9 @@ export function makeShell(app: HTMLElement) {
 
   function failLoading() {
     app.removeAttribute('aria-busy');
-    element('loading-title').textContent = 'Het bos kon niet starten';
-    loadingStage.textContent = 'Herlaad de pagina of open de simulator in een browser met WebGL 2.';
+    titleKey = 'loadingFailed';
+    stageKey = 'loadingRecovery';
+    updateLanguage();
     loadingProgress.hidden = loadingPercent.hidden = true;
   }
 

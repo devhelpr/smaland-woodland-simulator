@@ -30,6 +30,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .brand span { font-size: 12px; letter-spacing: .14em; color: #d4d8c7; margin-top: 3px; }
 .tools { gap: 7px; pointer-events: auto; }
 .icon-button { border: 1px solid var(--rim); display: grid; place-items: center; background: #1a2119dd; width: 41px; height: 41px; border-radius: 9px; }
+.language-toggle { font-size: 12px; font-weight: 750; }
 .icon-button:hover, .icon-button.active { color: var(--accent); border-color: #d5df9b63; background: #303828; }
 #panel, #asset-panel { position: absolute; z-index: 2; right: 29px; top: 82px; bottom: auto; max-height: calc(100% - 131px); display: flex; flex-direction: column; width: 304px; border: 1px solid var(--rim); border-radius: 14px; background: #1b211aeF; box-shadow: 0 12px 45px #0a100d63; backdrop-filter: blur(16px); }
 .panel-title { display: flex; align-items: center; gap: 10px; padding: 15px 15px 14px 17px; border-bottom: 1px solid var(--rim); }
@@ -66,7 +67,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .place { display: flex; align-items: center; gap: 8px; color: #e0e9af; letter-spacing: .18em; font-size: 12px; font-weight: 750; }
 .place svg { width: 15px; height: 15px; }
 h1 { font-family: Georgia, serif; font-weight: 400; font-size: clamp(51px, 6.65vw, 108px); letter-spacing: -.067em; line-height: .91; margin: 18px 0 17px; }
-h1 span { color: var(--accent); }
+h1 .intro-period { color: var(--accent); }
 #intro p { color: #e1e5d6; font-size: 16px; line-height: 1.5; max-width: 335px; margin: 0 0 24px; }
 .intro-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #walk, #lake-view, #sunset-view, #towers-view { display: inline-flex; align-items: center; gap: 10px; padding: 13px 17px; border-radius: 8px; font-weight: 750; }
@@ -214,13 +215,16 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   .tools .asset-toggle { gap: 4px; padding: 0 7px; }
   .tools .asset-toggle svg { width: 15px; }
   .top .brand strong { font-size: 14px; }
-  .top .brand span { font-size: 10px; }
+  .top .brand span { font-size: 10px; letter-spacing: .08em; }
+  .top .brand-mark { display: none; }
+  .tools { gap: 5px; }
   .tools .icon-button:not(.asset-toggle) { width: 34px; }
 }
 
 @media (max-width: 360px) {
   .tools { gap: 4px; }
-  .top .brand-mark, .tools .asset-toggle svg { display: none; }
+  .tools .asset-toggle { width: 34px; padding: 0; }
+  .tools .asset-toggle span { display: none; }
 }
 
 #asset-isolate, .asset-stage-tools button, #asset-model-picker summary {

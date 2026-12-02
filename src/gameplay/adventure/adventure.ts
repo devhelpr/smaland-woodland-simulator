@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { formatDecimal, onLanguageChange, t, type MessageKey } from '../../ui/i18n';
 import { makeAdventureModels } from './adventure-models';
 import type { AdventureSurfaces } from './adventure-materials';
 import { heightAt, pathX, SPAWN_Z } from '../../world/terrain';
@@ -14,23 +15,22 @@ const maxHealth = 4;
 const pulseRange = 5.5;
 const recharge = 3.2;
 const recordKey = 'smaland-dwaallicht-record';
-const introStory = 'Boswachter Liv is verdwenen. Haar lantaarn bij het startpad hield de schaduwen uit Holmahult, tot het glas brak. Je hebt drie minuten om haar licht terug te brengen.';
 const beaconZ = SPAWN_Z - 4;
-const home = { x: pathX(beaconZ) + 1.13, z: beaconZ, symbol: '⌂', name: 'Steek Livs lantaarn weer aan' };
-const chapters = [
+const home = { x: pathX(beaconZ) + 1.13, z: beaconZ, symbol: '⌂', name: 'adventureRelight' as const };
+const chapters = ([
   {
-    name: 'De zwerfkei', x: -8.15, z: 10.3, color: '#ffbd62', watcher: { x: -7, z: 7.7 },
-    story: 'In het glas hoor je Liv. “De wachters waren ooit bomen. Toen wij hun oudste spar velden, leerden ze lopen.”',
+    name: 'adventureBoulder', x: -8.15, z: 10.3, color: '#ffbd62', watcher: { x: -7, z: 7.7 },
+    story: 'adventureBoulderStory',
   },
   {
-    name: 'De jachttoren', x: 17.3, z: 11.3, color: '#a7e4a0', watcher: { x: 20, z: 15 },
-    story: 'Liv kraste een bericht in de ladder. “Ik brak het licht zelf. Eén felle vlam trok ze aan, maar drie kleine wijzen ons de weg.”',
+    name: 'adventureTower', x: 17.3, z: 11.3, color: '#a7e4a0', watcher: { x: 20, z: 15 },
+    story: 'adventureTowerStory',
   },
   {
-    name: 'De steiger', x: -4.3, z: -24.2, color: '#86ddff', watcher: { x: -4.1, z: -17.5 },
-    story: 'Op het water verschijnt Livs spiegelbeeld. “Laat de lantaarn aan het pad weer branden. Dan vinden wij allebei de weg naar huis.”',
+    name: 'adventureDock', x: -4.3, z: -24.2, color: '#86ddff', watcher: { x: -4.1, z: -17.5 },
+    story: 'adventureDockStory',
   },
-].map(chapter => ({ ...chapter, symbol: '✦' }));
+] as const).map(chapter => ({ ...chapter, symbol: '✦' }));
 
 function clock(seconds: number) {
   const whole = Math.max(0, Math.ceil(seconds));
@@ -81,8 +81,10 @@ export function makeAdventure(
   let phase: Phase = 'intro';
   let shardCount = 0, health = maxHealth, score = 0, remaining = duration;
   let age = 0, charge = 0, invulnerable = 0, flash = 0, storyUntil = 0;
-  let ending = '', record = loadRecord();
-  const target = () => chapters[shardCount] ?? home;
+  let ending: MessageKey | undefined;
+  let story: MessageKey | undefined;
+  let record = loadRecord();
+  const target = () => chapters.at(shardCount) ?? home;
   const setText = (node: HTMLElement, value: string) => {
     if (node.textContent !== value) node.textContent = value;
   };
@@ -98,8 +100,9 @@ export function makeAdventure(
     shardCount = score = age = charge = invulnerable = flash = storyUntil = 0;
     health = maxHealth;
     remaining = duration;
-    ending = '';
-    storyText.textContent = 'Livs eerste scherf ligt bij de zwerfkei ten westen van het pad.';
+    ending = undefined;
+    story = 'adventureFirstClue';
+    updateStory();
     storyUntil = 9;
     for (const watcher of watchers) {
       place(watcher.root, watcher.anchor.x, watcher.anchor.z);
@@ -119,7 +122,7 @@ export function makeAdventure(
 
   function updateTarget() {
     const next = target();
-    setText(targetText, next.name);
+    setText(targetText, t(next.name));
     for (const [i, shard] of shards.entries()) shard.root.visible = i === shardCount;
     // Previous watchers stay in the forest, so heading back can cross their patrols.
     for (const [i, watcher] of watchers.entries()) watcher.root.visible = i <= shardCount;
@@ -133,19 +136,27 @@ export function makeAdventure(
     direction.style.transform = `rotate(${angle + yaw}rad)`;
     setText(distanceText, `${Math.round(Math.hypot(x - player.x, z - player.z))} m`);
     setText(healthText, '♥'.repeat(health) + '♡'.repeat(maxHealth - health));
-    healthText.setAttribute('aria-label', `${health} van ${maxHealth} levens`);
     setText(shardText, `${shardCount} / ${chapters.length}`);
     setText(timeText, clock(remaining));
     timeText.classList.toggle('urgent', remaining <= 30);
     setText(scoreText, String(score));
-    setText(lampText, charge > 0 ? `Lantaarn laadt · ${charge.toFixed(1)} s` : 'Lichtpuls klaar · E');
-    setText(pulseLabel, charge > 0 ? `Lichtpuls · ${Math.ceil(charge)} s` : 'Lichtpuls');
+    updateHudLabels();
     pulseButton.setAttribute('aria-disabled', String(charge > 0));
   }
 
-  function finish(outcome: 'won' | 'dead', story: string) {
+  function updateHudLabels() {
+    healthText.setAttribute('aria-label', t('adventureHealth', { health, maxHealth }));
+    setText(lampText, charge > 0 ? t('lanternCharging', { seconds: formatDecimal(charge) }) : t('pulseReady'));
+    setText(pulseLabel, charge > 0 ? t('pulseCharging', { seconds: Math.ceil(charge) }) : t('lightPulse'));
+  }
+
+  function updateStory() {
+    setText(storyText, story ? t(story) : '');
+  }
+
+  function finish(outcome: 'won' | 'dead', endingKey: MessageKey) {
     phase = outcome;
-    ending = story;
+    ending = endingKey;
     if (score > record) {
       record = score;
       try { localStorage.setItem(recordKey, String(record)); } catch { /* Keep the record for this session. */ }
@@ -206,7 +217,7 @@ export function makeAdventure(
           health--;
           invulnerable = 1.3;
           flash = .44;
-          if (health === 0) finish('dead', 'De wachters omsingelden je. Je lantaarn viel in het mos en doofde.');
+          if (health === 0) finish('dead', 'adventureCaught');
         }
       }
       return;
@@ -241,24 +252,28 @@ export function makeAdventure(
       ring.material.opacity = .84 * (1 - pulseAge / .42);
     }
     damageFlash.style.opacity = String(flash * 1.9);
-    if (storyUntil <= age && storyText.textContent) storyText.textContent = '';
+    if (story && storyUntil <= age) {
+      story = undefined;
+      updateStory();
+    }
 
     const next = target();
     const near = Math.hypot(player.x - next.x, player.z - next.z) < (next === home ? 2 : 1.6)
       && Math.abs(player.feet - heightAt(next.x, next.z)) < 1.3;
     if (remaining === 0) {
-      finish('dead', 'De laatste vonk doofde. Zonder Livs licht vond je geen weg meer uit het bos.');
+      finish('dead', 'adventureTimeout');
     } else if (near && next === home) {
       flame.material = models.liveLight;
       score += 200 + Math.floor(remaining) * 3 + health * 50;
-      finish('won', 'De lantaarn brandt weer. De wachters wortelen in de berm. Verderop op het pad zwaait Liv, met modder aan haar laarzen.');
+      finish('won', 'adventureVictory');
     } else {
       const shard = shards[shardCount];
       if (near && shard) {
         score += 250;
         shardCount++;
         health = Math.min(maxHealth, health + 1);
-        storyText.textContent = shard.story;
+        story = shard.story;
+        updateStory();
         storyUntil = age + 13;
         updateTarget();
       }
@@ -284,15 +299,15 @@ export function makeAdventure(
     updateHud(player, yaw);
   }
 
-  function showMenu() {
+  function renderMenu() {
     const finished = phase === 'won' || phase === 'dead';
-    title.textContent = phase === 'won' ? 'Liv is thuis' : phase === 'dead' ? 'Je bent gestorven'
-      : phase === 'playing' ? 'Avontuur gepauzeerd' : 'Het laatste dwaallicht';
-    summary.textContent = finished ? ending : phase === 'intro' ? introStory
-      : `${target().name} · ${clock(remaining)} over`;
+    setText(title, t(phase === 'won' ? 'adventureWon' : phase === 'dead' ? 'adventureDead'
+      : phase === 'playing' ? 'adventurePaused' : 'adventureTitle'));
+    setText(summary, finished && ending ? t(ending) : phase === 'intro' ? t('adventureIntro')
+      : t('adventureRemaining', { target: t(target().name), time: clock(remaining) }));
     const lastStory = phase === 'playing' ? shards[shardCount - 1]?.story : undefined;
     memory.hidden = !lastStory;
-    memory.textContent = lastStory ?? '';
+    setText(memory, lastStory ? t(lastStory) : '');
     instructions.hidden = finished;
     results.hidden = !finished;
     if (finished) {
@@ -300,7 +315,11 @@ export function makeAdventure(
       element('adventure-final-time').textContent = clock(duration - remaining);
       element('adventure-record').textContent = String(record);
     }
-    playButton.textContent = finished ? 'Opnieuw proberen' : phase === 'intro' ? 'Steek je lantaarn aan' : 'Verder spelen';
+    setText(playButton, t(finished ? 'adventureRetry' : phase === 'intro' ? 'lightLantern' : 'adventureResume'));
+  }
+
+  function showMenu() {
+    renderMenu();
     hud.hidden = damageFlash.hidden = true;
     menu.hidden = false;
     playButton.focus({ preventScroll: true });
@@ -323,6 +342,13 @@ export function makeAdventure(
     group.visible = false;
     menu.hidden = true;
   }
+
+  onLanguageChange(() => {
+    if (!menu.hidden) renderMenu();
+    setText(targetText, t(target().name));
+    updateStory();
+    updateHudLabels();
+  });
 
   return {
     group, enter, begin, leave, update, pulse, showMenu, showPlay,

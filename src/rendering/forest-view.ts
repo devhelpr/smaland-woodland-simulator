@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LoadingProgress } from '../ui/shell';
 import { createWorld } from '../world/create-world';
 import { auroraDefaults } from './aurora';
 import { makeColorGrade } from './color-grade';
@@ -10,7 +11,7 @@ import { weather, type EnvironmentSettings, type Quality, type Setting, type Sky
 type Position = { x: number; z: number };
 
 export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement,
-  progress: (value: number, stage?: string) => void, waitForPaint: () => Promise<void>) {
+  progress: LoadingProgress, waitForPaint: () => Promise<void>) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

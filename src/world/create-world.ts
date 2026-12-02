@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LoadingProgress } from '../ui/shell';
 import { makeLake } from '../rendering/lake';
 import { makeForestFloor } from '../vegetation/forest-floor';
 import { birchTexture, makeVegetation } from '../vegetation/vegetation';
@@ -6,8 +7,8 @@ import { makeStructures } from './structures';
 import { configureTexture, makeTerrain, surfaceTexture, terrainMaterial, type SurfaceMaps } from './terrain';
 
 export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.Color,
-  progress: (value: number, stage?: string) => void, waitForPaint: () => Promise<void>) {
-  progress(0, 'Materialen laden…');
+  progress: LoadingProgress, waitForPaint: () => Promise<void>) {
+  progress(0, 'loadingMaterials');
   const materials = new THREE.LoadingManager();
   materials.onProgress = (_url, loaded, total) => progress(Math.round(60 * loaded / total));
   const loader = new THREE.TextureLoader(materials);
@@ -43,12 +44,12 @@ export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.C
     asset('bark-normal', false, neutralNormal),
     asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
   ]);
-  progress(65, 'Bomen en ondergroei opbouwen…');
+  progress(65, 'loadingVegetation');
   await waitForPaint();
   const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 }, snow: { value: 0 } };
   const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
-  progress(80, 'Landschap opbouwen…');
+  progress(80, 'loadingLandscape');
   await waitForPaint();
   const water = makeLake(uniforms, sunDirection, sunColor, true);
   const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock, forest.habitat);

@@ -1,3 +1,5 @@
+import type { MessageKey } from '../ui/i18n';
+
 const vegetationDefaults = {
   branchLength: 100, branchThickness: 100, branchTiers: 100, branchesPerTier: 100, branchAngle: 0,
   spruceNeedleLength: 100, spruceNeedleWidth: 100, spruceNeedleDensity: 100,
@@ -33,15 +35,15 @@ export const defaultAssets = {
 
 export type AssetSettings = typeof defaultAssets;
 type KeysFor<T> = { [K in keyof AssetSettings]: AssetSettings[K] extends T ? K : never }[keyof AssetSettings];
-type RangeField = { type: 'range'; key: KeysFor<number>; label: string; min: number; max: number; unit: string };
-type ColorField = { type: 'color'; key: KeysFor<string>; label: string };
-type Field = (RangeField | ColorField) & { section?: string };
-type Group = { id: string; label: string; fields: Field[] };
+type RangeField = { type: 'range'; key: KeysFor<number>; label: MessageKey; min: number; max: number; unit: string };
+type ColorField = { type: 'color'; key: KeysFor<string>; label: MessageKey };
+type Field = (RangeField | ColorField) & { section?: MessageKey };
+type Group = { id: string; label: MessageKey; fields: Field[] };
 
-const range = (key: RangeField['key'], label: string, min: number, max: number, unit = '%'): RangeField =>
+const range = (key: RangeField['key'], label: MessageKey, min: number, max: number, unit = '%'): RangeField =>
   ({ type: 'range', key, label, min, max, unit });
-const tint = (key: ColorField['key'], label: string): ColorField => ({ type: 'color', key, label });
-const section = (name: string, ...fields: Field[]): Field[] => fields.map((field, index) =>
+const tint = (key: ColorField['key'], label: MessageKey): ColorField => ({ type: 'color', key, label });
+const section = (name: MessageKey, ...fields: Field[]): Field[] => fields.map((field, index) =>
   index === 0 ? { ...field, section: name } : field);
 
 export const placementScaleLimits = {
@@ -49,83 +51,83 @@ export const placementScaleLimits = {
 } as const;
 
 export const assetGroups: Group[] = [
-  { id: 'lucht', label: 'Lucht', fields: [
-    range('cloudSize', 'Wolkengrootte', 40, 220), range('cloudSoftness', 'Zachtheid wolkenrand', 25, 200),
-    range('cloudDrift', 'Wolkensnelheid', 0, 250), range('cloudVariation', 'Wolkenpatroon', 0, 99, ''), tint('cloudTint', 'Wolkentint'),
+  { id: 'lucht', label: 'assetSky', fields: [
+    range('cloudSize', 'assetCloudSize', 40, 220), range('cloudSoftness', 'assetCloudSoftness', 25, 200),
+    range('cloudDrift', 'assetCloudDrift', 0, 250), range('cloudVariation', 'assetCloudVariation', 0, 99, ''), tint('cloudTint', 'assetCloudTint'),
   ] },
-  { id: 'bomen', label: 'Bomen', fields: [
-    range('spruceHeight', 'Hoogte sparren', ...placementScaleLimits.treeHeight), range('spruceWidth', 'Breedte sparren', ...placementScaleLimits.treeWidth),
-    range('pineHeight', 'Hoogte dennen', ...placementScaleLimits.treeHeight), range('pineWidth', 'Breedte dennen', ...placementScaleLimits.treeWidth),
-    range('birchHeight', 'Hoogte berken', ...placementScaleLimits.treeHeight), range('birchWidth', 'Breedte berken', ...placementScaleLimits.treeWidth),
-    tint('needleTint', 'Basistint naalden'), tint('leafTint', 'Berkenblad'), tint('barkTint', 'Schors'),
+  { id: 'bomen', label: 'assetTrees', fields: [
+    range('spruceHeight', 'assetSpruceHeight', ...placementScaleLimits.treeHeight), range('spruceWidth', 'assetSpruceWidth', ...placementScaleLimits.treeWidth),
+    range('pineHeight', 'assetPineHeight', ...placementScaleLimits.treeHeight), range('pineWidth', 'assetPineWidth', ...placementScaleLimits.treeWidth),
+    range('birchHeight', 'assetBirchHeight', ...placementScaleLimits.treeHeight), range('birchWidth', 'assetBirchWidth', ...placementScaleLimits.treeWidth),
+    tint('needleTint', 'assetNeedleTint'), tint('leafTint', 'assetLeafTint'), tint('barkTint', 'assetBarkTint'),
   ] },
-  { id: 'takken', label: 'Takken', fields: [
-    ...section('Aanhechting aan de stam',
-      range('branchStart', 'Verschuiving takzone', -30, 24),
-      range('branchStack', 'Verticale spreiding', 35, 125),
-      range('branchAttachJitter', 'Variatie aanhechthoogte', 0, 200),
-      range('branchEmbed', 'Insteek in de stam', 10, 100),
-      range('branchTiers', 'Aantal takkransen', 35, 145),
-      range('branchesPerTier', 'Takken per krans', 40, 145)),
-    ...section('Hoeken',
-      range('branchAngle', 'Helling vanaf horizontaal', -35, 35, '°'),
-      range('branchPitchNatural', 'Natuurlijke helling per soort', 0, 150),
-      range('branchRotation', 'Draaiing eerste krans', 0, 360, '°'),
-      range('branchWhorlAngle', 'Draaiing per volgende krans', 0, 360, '°'),
-      range('branchGap', 'Hoek tussen takken (0 = gelijk verdeeld)', 0, 180, '°'),
-      range('branchYawJitter', 'Hoekvariatie rond de stam', 0, 55, '°')),
-    ...section('Hoofdtak',
-      range('branchLength', 'Lengte', 35, 170), range('branchThickness', 'Dikte aan de stam', 30, 180),
-      range('branchCurve', 'Buiging naar de top', -40, 45),
-      range('branchTaper', 'Einddikte t.o.v. de basis', 7, 85)),
-    ...section('Zijtakken',
-      range('branchForks', 'Aantal zijtakken per hoofdtak', 0, 4, ''),
-      range('branchForkStart', 'Positie eerste vertakking', 20, 80),
-      range('branchForkLength', 'Lengte t.o.v. hoofdtak', 18, 75),
-      range('branchForkAngle', 'Zijwaartse hoek', 5, 85, '°'),
-      range('branchForkRise', 'Hoek omhoog / omlaag', -50, 55, '°')),
+  { id: 'takken', label: 'assetBranches', fields: [
+    ...section('branchAttachment',
+      range('branchStart', 'assetBranchStart', -30, 24),
+      range('branchStack', 'assetBranchStack', 35, 125),
+      range('branchAttachJitter', 'assetBranchAttachJitter', 0, 200),
+      range('branchEmbed', 'assetBranchEmbed', 10, 100),
+      range('branchTiers', 'assetBranchTiers', 35, 145),
+      range('branchesPerTier', 'assetBranchesPerTier', 40, 145)),
+    ...section('branchAngles',
+      range('branchAngle', 'assetBranchAngle', -35, 35, '°'),
+      range('branchPitchNatural', 'assetBranchPitchNatural', 0, 150),
+      range('branchRotation', 'assetBranchRotation', 0, 360, '°'),
+      range('branchWhorlAngle', 'assetBranchWhorlAngle', 0, 360, '°'),
+      range('branchGap', 'assetBranchGap', 0, 180, '°'),
+      range('branchYawJitter', 'assetBranchYawJitter', 0, 55, '°')),
+    ...section('mainBranch',
+      range('branchLength', 'assetBranchLength', 35, 170), range('branchThickness', 'assetBranchThickness', 30, 180),
+      range('branchCurve', 'assetBranchCurve', -40, 45),
+      range('branchTaper', 'assetBranchTaper', 7, 85)),
+    ...section('sideBranches',
+      range('branchForks', 'assetBranchForks', 0, 4, ''),
+      range('branchForkStart', 'assetBranchForkStart', 20, 80),
+      range('branchForkLength', 'assetBranchForkLength', 18, 75),
+      range('branchForkAngle', 'assetBranchForkAngle', 5, 85, '°'),
+      range('branchForkRise', 'assetBranchForkRise', -50, 55, '°')),
   ] },
-  { id: 'blad', label: 'Blad & naalden', fields: [
-    range('foliageSway', 'Beweging in de wind', 0, 200),
-    ...section('Sparren', range('spruceNeedleLength', 'Naaldlengte', 40, 200),
-      range('spruceNeedleWidth', 'Naalddikte', 35, 180), range('spruceNeedleDensity', 'Naalden per twijg', 0, 170)),
-    ...section('Dennen', range('pineNeedleLength', 'Naaldlengte', 40, 200),
-      range('pineNeedleWidth', 'Naalddikte', 35, 180), range('pineNeedleDensity', 'Naalden per twijg', 0, 170),
-      tint('pineNeedleTint', 'Extra tint dennennaalden')),
-    ...section('Berken', range('birchLeafLength', 'Bladlengte', 35, 200), range('birchLeafWidth', 'Bladbreedte', 35, 180),
-      range('birchLeafDensity', 'Bladeren per twijg', 0, 170)),
-    ...section('Bladstrooisel in herfst', range('litterSize', 'Bladgrootte', 35, 200),
-      range('litterDensity', 'Hoeveelheid blad', 0, 100), tint('litterTint', 'Tint gevallen blad')),
+  { id: 'blad', label: 'assetFoliage', fields: [
+    range('foliageSway', 'assetFoliageSway', 0, 200),
+    ...section('spruces', range('spruceNeedleLength', 'assetNeedleLength', 40, 200),
+      range('spruceNeedleWidth', 'assetNeedleThickness', 35, 180), range('spruceNeedleDensity', 'assetNeedleDensity', 0, 170)),
+    ...section('pines', range('pineNeedleLength', 'assetNeedleLength', 40, 200),
+      range('pineNeedleWidth', 'assetNeedleThickness', 35, 180), range('pineNeedleDensity', 'assetNeedleDensity', 0, 170),
+      tint('pineNeedleTint', 'assetPineNeedleTint')),
+    ...section('birches', range('birchLeafLength', 'assetBirchLeafLength', 35, 200), range('birchLeafWidth', 'assetBirchLeafWidth', 35, 180),
+      range('birchLeafDensity', 'assetBirchLeafDensity', 0, 170)),
+    ...section('autumnLitter', range('litterSize', 'assetLitterSize', 35, 200),
+      range('litterDensity', 'assetLitterDensity', 0, 100), tint('litterTint', 'assetLitterTint')),
   ] },
-  { id: 'ondergroei', label: 'Ondergroei', fields: [
-    ...section('Varens', range('fernHeight', 'Hoogte', 25, 200), range('fernWidth', 'Breedte', 25, 200),
-      range('fernDensity', 'Dichtheid', 0, 150), tint('fernTint', 'Tint')),
-    ...section('Bosbessenstruiken', range('bilberryHeight', 'Hoogte', 25, 200), range('bilberryWidth', 'Breedte', 25, 200),
-      range('bilberryDensity', 'Dichtheid', 0, 150), tint('bilberryTint', 'Tint')),
-    ...section('Gras', range('grassHeight', 'Hoogte', 25, 200), range('grassWidth', 'Breedte', 25, 200),
-      range('grassDensity', 'Dichtheid', 0, 150), tint('grassTint', 'Tint')),
-    ...section('Mosplukken', range('mossHeight', 'Hoogte', 25, 200), range('mossWidth', 'Breedte', 25, 200),
-      range('mossTuftDensity', 'Dichtheid', 0, 150), tint('mossTuftTint', 'Extra tint mosplukken')),
-    ...section('Oeverriet', range('reedWidth', 'Breedte', 25, 200), range('reedDensity', 'Dichtheid', 0, 150),
-      tint('reedTint', 'Tint')),
+  { id: 'ondergroei', label: 'assetUndergrowth', fields: [
+    ...section('ferns', range('fernHeight', 'assetHeight', 25, 200), range('fernWidth', 'assetWidth', 25, 200),
+      range('fernDensity', 'assetDensity', 0, 150), tint('fernTint', 'assetTint')),
+    ...section('bilberries', range('bilberryHeight', 'assetHeight', 25, 200), range('bilberryWidth', 'assetWidth', 25, 200),
+      range('bilberryDensity', 'assetDensity', 0, 150), tint('bilberryTint', 'assetTint')),
+    ...section('grass', range('grassHeight', 'assetHeight', 25, 200), range('grassWidth', 'assetWidth', 25, 200),
+      range('grassDensity', 'assetDensity', 0, 150), tint('grassTint', 'assetTint')),
+    ...section('mossTufts', range('mossHeight', 'assetHeight', 25, 200), range('mossWidth', 'assetWidth', 25, 200),
+      range('mossTuftDensity', 'assetDensity', 0, 150), tint('mossTuftTint', 'assetMossTuftTint')),
+    ...section('reeds', range('reedWidth', 'assetWidth', 25, 200), range('reedDensity', 'assetDensity', 0, 150),
+      tint('reedTint', 'assetTint')),
   ] },
-  { id: 'rotsen', label: 'Rotsen', fields: [
-    range('stoneSize', 'Grootte stenen', ...placementScaleLimits.stoneSize), range('boulderSize', 'Grootte zwerfkeien', ...placementScaleLimits.boulderSize),
-    range('rockMoss', 'Mosgroei op stenen', 0, 175), tint('stoneTint', 'Steen'),
+  { id: 'rotsen', label: 'assetRocks', fields: [
+    range('stoneSize', 'assetStoneSize', ...placementScaleLimits.stoneSize), range('boulderSize', 'assetBoulderSize', ...placementScaleLimits.boulderSize),
+    range('rockMoss', 'assetRockMoss', 0, 175), tint('stoneTint', 'assetStoneTint'),
   ] },
-  { id: 'bosbodem', label: 'Bosbodem', fields: [
-    range('mossTextureScale', 'Schaal mostextuur', 35, 230), tint('mossTint', 'Mos'), tint('soilTint', 'Bosgrond'),
-    range('plantSize', 'Grootte ondergroei', 20, 220), range('mushroomSize', 'Grootte paddenstoelen', 35, 220),
-    range('mushroomCap', 'Breedte paddenstoelhoed', 45, 180), tint('mushroomTint', 'Paddenstoelhoed'),
-    range('reedHeight', 'Hoogte riet', 20, 200),
+  { id: 'bosbodem', label: 'assetForestFloor', fields: [
+    range('mossTextureScale', 'assetMossTextureScale', 35, 230), tint('mossTint', 'assetMossTint'), tint('soilTint', 'assetSoilTint'),
+    range('plantSize', 'assetPlantSize', 20, 220), range('mushroomSize', 'assetMushroomSize', 35, 220),
+    range('mushroomCap', 'assetMushroomCap', 45, 180), tint('mushroomTint', 'assetMushroomTint'),
+    range('reedHeight', 'assetReedHeight', 20, 200),
   ] },
-  { id: 'water', label: 'Water', fields: [
-    range('waveSize', 'Lengte golven', 35, 225), range('waveStrength', 'Sterkte rimpels', 0, 250),
-    range('reflection', 'Weerspiegeling', 0, 125), tint('waterTint', 'Waterkleur'),
+  { id: 'water', label: 'water', fields: [
+    range('waveSize', 'assetWaveSize', 35, 225), range('waveStrength', 'assetWaveStrength', 0, 250),
+    range('reflection', 'assetReflection', 0, 125), tint('waterTint', 'assetWaterTint'),
   ] },
-  { id: 'houtwerk', label: 'Houtwerk', fields: [
-    tint('dockTint', 'Steiger'), tint('towerTint', 'Torens'), tint('roofTint', 'Bovenrand toren'),
-    range('woodRoughness', 'Ruwheid hout', 25, 100),
+  { id: 'houtwerk', label: 'assetWoodwork', fields: [
+    tint('dockTint', 'dock'), tint('towerTint', 'assetTowerTint'), tint('roofTint', 'assetRoofTint'),
+    range('woodRoughness', 'assetWoodRoughness', 25, 100),
   ] },
 ];
 

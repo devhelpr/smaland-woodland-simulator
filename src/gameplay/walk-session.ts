@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EnvironmentSettings } from '../rendering/weather';
 import { element } from '../ui/dom';
+import { onLanguageChange, setLabel, t, type MessageKey } from '../ui/i18n';
 import type { bindPanels } from '../ui/shell';
 import type { createWorld } from '../world/create-world';
 import { sunsetOverlook, towers } from '../world/landmarks';
@@ -18,7 +19,7 @@ type WalkSessionOptions = {
   world: Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'structures' | 'adventureSurfaces'>;
   settings: Pick<EnvironmentSettings, 'nightMode' | 'config'>;
   panels: ReturnType<typeof bindPanels>;
-  message: (value: string) => void;
+  message: (key: MessageKey) => void;
   hideNotice: () => void;
   onModeChange: () => void;
 };
@@ -71,7 +72,25 @@ export function makeWalkSession({
   mapToggle.addEventListener('click', () => {
     if (input.walking) canvas.focus({ preventScroll: true });
   });
+  const bearingText = element('bearing');
+  const directions = ['compassNorth', 'compassNortheast', 'compassEast', 'compassSoutheast',
+    'compassSouth', 'compassSouthwest', 'compassWest', 'compassNorthwest'] as const;
   let previousBearing = -1;
+
+  function updateBearingLabel(bearing: number) {
+    const direction = directions[Math.round(bearing / 45) % directions.length];
+    bearingText.textContent = `${t(direction)} · ${bearing}°`;
+  }
+
+  function updateWalkLabel() {
+    setLabel(walkButton, t(hasWalked ? 'resumeWalk' : 'beginWalk'));
+  }
+
+  updateWalkLabel();
+  onLanguageChange(() => {
+    updateWalkLabel();
+    updateBearingLabel(previousBearing);
+  });
 
   function moveTo(viewpoint: { x: number; z: number; yaw: number; pitch: number; feet?: number }) {
     player.x = viewpoint.x;
@@ -103,7 +122,7 @@ export function makeWalkSession({
       canvas.focus({ preventScroll: true });
     } else {
       if (simulatorView) adventure.showMenu();
-      else walkButton.lastChild!.textContent = hasWalked ? 'Hervat wandeling' : 'Begin de wandeling';
+      else updateWalkLabel();
       if (document.activeElement === canvas) walkButton.focus({ preventScroll: true });
     }
   }
@@ -140,7 +159,7 @@ export function makeWalkSession({
       if (active) (simulatorView ? adventurePlay : walkButton).disabled = true;
       else walkButton.disabled = adventurePlay.disabled = false;
     },
-    onDragFallback: () => message('Sleep met de muis om rond te kijken.'),
+    onDragFallback: () => message('mouseDrag'),
     onAction: runWalkAction,
   });
   const { pause } = input;
@@ -184,7 +203,10 @@ export function makeWalkSession({
   adventureMenu.addEventListener('keydown', event => {
     if (event.code !== 'Tab') return;
     event.preventDefault();
-    (document.activeElement === adventurePlay || adventurePlay.disabled ? adventureExit : adventurePlay).focus();
+    const buttons = [...adventureMenu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    const current = buttons.findIndex(button => button === document.activeElement);
+    const step = event.shiftKey ? -1 : 1;
+    buttons[(current + step + buttons.length) % buttons.length]?.focus();
   });
   lakeButton.addEventListener('click', event => {
     if (!worldReady || input.walking || input.locking) return;
@@ -205,7 +227,8 @@ export function makeWalkSession({
   for (const tower of towers) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = tower.name;
+    button.textContent = t(tower.label);
+    onLanguageChange(() => { button.textContent = t(tower.label); });
     button.addEventListener('click', event => {
       towerDialog.close();
       towersButton.blur();
@@ -285,7 +308,7 @@ export function makeWalkSession({
     const bearing = (Math.round(-THREE.MathUtils.radToDeg(yaw)) % 360 + 360) % 360;
     if (bearing !== previousBearing) {
       previousBearing = bearing;
-      element('bearing').textContent = `${['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'][Math.round(bearing / 45) % 8]} · ${bearing}°`;
+      updateBearingLabel(bearing);
       element('heading').style.transform = `rotate(${-bearing}deg)`;
     }
   }
