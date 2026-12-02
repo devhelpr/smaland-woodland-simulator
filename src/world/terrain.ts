@@ -295,6 +295,11 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
                + texture2D(tex, p.xz).rgb * weights.y
                + texture2D(tex, p.xy).rgb * weights.z;
         }
+        // Andersson §5.2.3: overlay adds texture to the transition and preserves fully covered areas.
+        float detailMask(float base, float detail, float strength) {
+          float blend = base < .5 ? 2.0 * base * detail : 1.0 - 2.0 * (1.0-base) * (1.0-detail);
+          return mix(base, blend, strength);
+        }
       `)
       .replace('#include <map_fragment>', `
         vec2 p = vForestWorld.xz;
@@ -308,37 +313,73 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float mossPattern = habitat.a * .67 + patches * .23 + litter * .10;
         float trail = ${trailGLSL};
         float pathEdge = min(abs(p.x - trail), sqrt(${branchGLSL}) + ${glslFloat(trail.branchOffset)});
-        float edge = pathEdge + .87*(patches-.5) + .43*(litter-.5);
-        float tread = 1.0 - smoothstep(.34, 1.03, edge + .13*damp);
-        float verge = 1.0 - smoothstep(.84, 1.75, edge);
-        float cover = smoothstep(.40, .78, mossPattern + (mossCover-.45)*.64)
-          * (1.0-tread) * (1.0-verge*.38) * smoothstep(0.0, .25, mossCover);
+        float edge = pathEdge + .77*(patches-.5) + .32*(litter-.5);
+        float tread = 1.0 - smoothstep(.36, 1.07, edge + .13*damp);
+        float verge = 1.0 - smoothstep(.80, 1.63, edge);
         float shore = min(lakeRatio(p), riverRatio(p)) - 1.0;
         float bankTexture = surfaceNoise(p*2.9)*.67 + surfaceNoise(p*7.3)*.33;
         float wetBank = 1.0 - smoothstep(-.015, .105, shore + .095*(bankTexture-.5));
-        cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
-        float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
         vec3 soilPoint = vForestWorld * vec3(.68, .68, -.68);
         vec3 mossPoint = vForestWorld * vec3(.96, .96, -.96) * mossScale;
         vec2 trailUV = soilPoint.xz * 1.85 + vec2(.37, .71);
         vec3 needles = blendTex(floorTex, soilPoint, weights);
-        float needleValue = dot(needles, vec3(.2126, .7152, .0722));
-        vec3 humus = mix(needles, needleValue * vec3(1.16, .91, .69), .47);
-        humus *= mix(.59, .98, patches * .72 + litter * .28);
+        vec3 feather = blendTex(featherTex, mossPoint*.77, weights);
         vec3 trailGrain = texture2D(stoneTex, trailUV).rgb;
-        vec3 packedSoil = trailGrain * mix(vec3(1.03,.82,.65), vec3(1.38,1.30,1.18), patches);
-        // Keep pockets of loose needles even within the worn tread.
-        float packed = tread * mix(.65, 1.0, smoothstep(.16, .8, litter));
+        const vec3 luma = vec3(.2126, .7152, .0722);
+        float needleValue = dot(needles, luma);
+        float featherValue = dot(feather, luma);
+        float trailValue = dot(trailGrain, luma);
+        // The existing color maps supply the fine masks in the same coordinates as the visible material.
+        float needleDetail = smoothstep(.045, .18, needleValue);
+        float mossDetail = smoothstep(.035, .20, featherValue);
+        float packed = detailMask(tread, 1.0 - needleDetail, .87);
+        float mossBase = smoothstep(.45, .78, mossPattern + (mossCover-.45)*.54 + (patches-.5)*.24);
+        float cover = detailMask(mossBase, mossDetail, .83)
+          * (1.0-packed) * (1.0-verge*.56) * smoothstep(0.0, .25, mossCover);
+        cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
+        vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights);
+        float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
+        stone = detailMask(stone, smoothstep(.11, .33, dot(rock, luma)), .7);
+
+        // Jittered centimeter-scale chips add color and relief between the instanced pebbles.
+        vec2 gritUV = p * 13.0;
+        float gritPixel = length(fwidth(gritUV));
+        float gritDetail = 1.0 - smoothstep(.22, .72, gritPixel);
+        float grit = 0.0;
+        float chipValue = 0.0;
+        vec2 gritNormal = vec2(0.0);
+        if (packed > 0.0 && gritDetail > 0.0) {
+          vec2 cell = floor(gritUV);
+          float chipSeed = hashSurface(cell + 17.0);
+          float occupancy = hashSurface(cell + 71.0);
+          vec2 offset = fract(gritUV) - (.27 + .46 * vec2(hashSurface(cell), hashSurface(cell + 31.0)));
+          vec2 shape = vec2(1.0, mix(1.1, 1.65, occupancy));
+          float radius = mix(.067, .255, chipSeed * chipSeed);
+          float footprint = length(offset * shape) / radius;
+          float chip = 1.0 - smoothstep(.62, 1.0, footprint);
+          float scatter = smoothstep(.62, .85, occupancy + (litter-.5)*.58 + (1.0-tread)*.24);
+          grit = chip * scatter * gritDetail;
+          chipValue = hashSurface(cell + 53.0);
+          gritNormal = offset * shape * shape / radius * grit;
+        }
+
+        vec3 humus = mix(needles, needleValue * vec3(1.16, .91, .69), .47);
+        humus *= mix(.49, 1.04, patches * .56 + litter * .21 + (1.0 - habitat.g) * .23);
+        // Compress the broad contrast of the rock texture into dirt, with raised mineral chips on top.
+        float earthValue = mix(.16, trailValue, .68) * mix(.57, 1.23, patches * .70 + litter * .30);
+        earthValue *= .91 + .19 * needleDetail;
+        vec3 packedSoil = earthValue * vec3(1.19, .94, .68);
+        vec3 chips = mix(vec3(.098, .075, .052), vec3(.31, .274, .225), chipValue);
+        packedSoil = mix(packedSoil, chips, grit * .88);
         vec3 soil = mix(humus, packedSoil, packed);
         float gravel = (1.0 - smoothstep(.035,.16,abs(shore))) * smoothstep(.53,.76,bankTexture);
         soil = mix(soil, trailGrain*.73, gravel*.53);
         soil *= mix(vec3(1.0), vec3(.65,.70,.67), wetBank);
-        vec3 feather = blendTex(featherTex, mossPoint*.77, weights);
         vec3 green = mix(blendTex(mossTex, mossPoint, weights), feather * vec3(1.36, 1.31, 1.16), .79);
-        green *= mix(vec3(.66,.77,.64),vec3(1.18,1.14,.91), patches * .67 + mossPattern * .33);
-        soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - tread*.74));
-        vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights) * .76;
-        diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock, stone) * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
+        green *= mix(vec3(.59,.71,.60),vec3(1.27,1.18,.92), patches * .55 + mossPattern * .45);
+        soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - packed*.74));
+        diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock * .76, stone)
+          * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
         float snowCover = 0.0;
         float snowRoughness = .83;
         vec2 snowSlope = vec2(0.0);
@@ -377,16 +418,18 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
           vec2 chip = vec2(hashSurface(cell), hashSurface(cell + 31.0)) * .50 + .25;
           float footprint = length((fract(gritUV) - chip) * vec2(1.0, 1.25));
           float pixel = length(fwidth(gritUV));
-          float grit = (1.0 - smoothstep(.10, .13 + .15 * size, footprint))
+          float snowGrit = (1.0 - smoothstep(.10, .13 + .15 * size, footprint))
             * smoothstep(.64, .79, size) * (1.0 - smoothstep(.35, .9, pixel)) * compaction;
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(snow, trailGrain * .78, grit * .72), snowCover);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(snow, trailGrain * .78, snowGrit * .72), snowCover);
         }
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 soilNormal = texture2D(normalMap, soilPoint.xz).xyz * 2.0 - 1.0;
         vec3 mossNormal = texture2D(mossNormalTex, mossPoint.xz).xyz * 2.0 - 1.0;
         vec3 trailNormal = texture2D(stoneNormalTex, trailUV).xyz * 2.0 - 1.0;
+        trailNormal.xy = trailNormal.xy * .61 + gritNormal * vec2(.67, -.67);
         vec3 surfaceNormal = mix(mix(soilNormal, trailNormal, packed), mossNormal, cover);
+        surfaceNormal = mix(surfaceNormal, vec3(0.0, 0.0, 1.0), stone);
         float detailFade = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
         surfaceNormal.xy *= detailFade * (.91 + cover * .12) * max(0.0, n.y);
         surfaceNormal = mix(surfaceNormal, vec3(-snowSlope.x, snowSlope.y, 1.0), snowCover);
@@ -396,7 +439,9 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float soilRoughness = texture2D(roughnessMap, soilPoint.xz).g;
         float mossRoughness = texture2D(mossRoughTex, mossPoint.xz).g;
         float trailRoughness = texture2D(stoneRoughTex, trailUV).g;
+        trailRoughness = mix(.82 + .12 * trailRoughness, trailRoughness, grit);
         float dryRoughness = mix(mix(soilRoughness, trailRoughness, packed), mossRoughness, cover);
+        dryRoughness = mix(dryRoughness, .91, stone);
         float roughnessFactor = clamp(dryRoughness * (.97 - .16*damp) - .18*wetBank, .43, .97);
         roughnessFactor = mix(roughnessFactor, snowRoughness, snowCover);
       `);
