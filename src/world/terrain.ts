@@ -256,7 +256,8 @@ vec3 snowRelief(vec2 p) {
 }
 `;
 
-export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps, featherMoss: THREE.Texture, granite: SurfaceMaps, habitat: Habitat) {
+export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps,
+  featherMoss: THREE.Texture, granite: SurfaceMaps, gravel: SurfaceMaps, habitat: Habitat) {
   const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
   const appearance = {
     mossScale: { value: 1 }, mossTint: { value: new THREE.Color() }, soilTint: { value: new THREE.Color() },
@@ -269,6 +270,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite.color },
       stoneNormalTex: { value: granite.normal }, stoneRoughTex: { value: granite.roughness },
       mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
+      gravelTex: { value: gravel.color }, gravelNormalTex: { value: gravel.normal },
+      gravelRoughHeightTex: { value: gravel.roughness },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vForestWorld; varying vec3 vForestNormal;')
@@ -283,6 +286,7 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform vec2 habitatUV;
         uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
         uniform sampler2D stoneNormalTex, stoneRoughTex;
+        uniform sampler2D gravelTex, gravelNormalTex, gravelRoughHeightTex;
         ${surfaceNoiseGLSL}
         ${waterGLSL}
         ${snowReliefGLSL}
@@ -341,44 +345,42 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
         stone = detailMask(stone, smoothstep(.11, .33, dot(rock, luma)), .7);
 
-        // Jittered centimeter-scale chips add color and relief between the instanced pebbles.
-        vec2 gritUV = p * 13.0;
-        float gritPixel = length(fwidth(gritUV));
-        float gritDetail = 1.0 - smoothstep(.22, .72, gritPixel);
-        float grit = 0.0;
-        float chipValue = 0.0;
-        vec2 gritNormal = vec2(0.0);
-        if (packed > 0.0 && gritDetail > 0.0) {
-          vec2 cell = floor(gritUV);
-          float chipSeed = hashSurface(cell + 17.0);
-          float occupancy = hashSurface(cell + 71.0);
-          vec2 offset = fract(gritUV) - (.27 + .46 * vec2(hashSurface(cell), hashSurface(cell + 31.0)));
-          vec2 shape = vec2(1.0, mix(1.1, 1.65, occupancy));
-          float radius = mix(.067, .255, chipSeed * chipSeed);
-          float footprint = length(offset * shape) / radius;
-          float chip = 1.0 - smoothstep(.62, 1.0, footprint);
-          float scatter = smoothstep(.62, .85, occupancy + (litter-.5)*.58 + (1.0-tread)*.24);
-          grit = chip * scatter * gritDetail;
-          chipValue = hashSurface(cell + 53.0);
-          gritNormal = offset * shape * shape / radius * grit;
+        // The two-meter scan covers the tread. Its height breaks up the blend along the verges.
+        float gravelCover = (1.0 - smoothstep(.86, 1.52, edge))
+          * smoothstep(.015, .062, shore);
+        vec2 gravelUV = vec2(p.x, -p.y) * .5;
+        vec2 gravelDx = dFdx(gravelUV), gravelDy = dFdy(gravelUV);
+        vec3 gravelColor = vec3(0.0);
+        vec3 gravelNormal = vec3(0.0, 0.0, 1.0);
+        float gravelRoughness = .9;
+        if (gravelCover > 0.0) {
+          gravelColor = textureGrad(gravelTex, gravelUV, gravelDx, gravelDy).rgb;
+          gravelNormal = textureGrad(gravelNormalTex, gravelUV, gravelDx, gravelDy).xyz * 2.0 - 1.0;
+          // Red holds height and green holds roughness. Sample the bump slope at the same mip level.
+          vec2 surface = textureGrad(gravelRoughHeightTex, gravelUV, gravelDx, gravelDy).rg;
+          const vec2 bumpStep = vec2(1.0 / 512.0, 0.0);
+          float heightX = textureGrad(gravelRoughHeightTex, gravelUV + bumpStep.xy, gravelDx, gravelDy).r;
+          float heightY = textureGrad(gravelRoughHeightTex, gravelUV + bumpStep.yx, gravelDx, gravelDy).r;
+          gravelNormal.xy = gravelNormal.xy * .83 + (surface.rr - vec2(heightX, heightY)) * .65;
+          gravelCover = detailMask(gravelCover, smoothstep(.52, .87, surface.r), .9);
+          gravelRoughness = mix(.56, .97, surface.g);
         }
 
         vec3 humus = mix(needles, needleValue * vec3(1.16, .91, .69), .47);
         humus *= mix(.49, 1.04, patches * .56 + litter * .21 + (1.0 - habitat.g) * .23);
-        // Compress the broad contrast of the rock texture into dirt, with raised mineral chips on top.
         float earthValue = mix(.16, trailValue, .68) * mix(.57, 1.23, patches * .70 + litter * .30);
         earthValue *= .91 + .19 * needleDetail;
         vec3 packedSoil = earthValue * vec3(1.19, .94, .68);
-        vec3 chips = mix(vec3(.098, .075, .052), vec3(.31, .274, .225), chipValue);
-        packedSoil = mix(packedSoil, chips, grit * .88);
         vec3 soil = mix(humus, packedSoil, packed);
-        float gravel = (1.0 - smoothstep(.035,.16,abs(shore))) * smoothstep(.53,.76,bankTexture);
-        soil = mix(soil, trailGrain*.73, gravel*.53);
+        float bankGravel = (1.0 - smoothstep(.035,.16,abs(shore))) * smoothstep(.53,.76,bankTexture);
+        soil = mix(soil, trailGrain*.73, bankGravel*.53);
         soil *= mix(vec3(1.0), vec3(.65,.70,.67), wetBank);
         vec3 green = mix(blendTex(mossTex, mossPoint, weights), feather * vec3(1.36, 1.31, 1.16), .79);
         green *= mix(vec3(.59,.71,.60),vec3(1.27,1.18,.92), patches * .55 + mossPattern * .45);
         soil *= mix(vec3(1.0), vec3(1.26,.89,.62), autumnAmount * (1.0 - packed*.74));
-        diffuseColor.rgb *= mix(mix(soil * soilTint, green * mossTint, cover), rock * .76, stone)
+        vec3 forestSurface = mix(mix(soil * soilTint, green * mossTint, cover), rock * .76, stone);
+        gravelColor *= soilTint * vec3(.74, .70, .64) * mix(.76, 1.08, patches);
+        diffuseColor.rgb *= mix(forestSurface, gravelColor, gravelCover)
           * mix(.78, 1.14, damp) * (1.0 - wetBank*.12);
         float snowCover = 0.0;
         float snowRoughness = .83;
@@ -427,9 +429,10 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec3 soilNormal = texture2D(normalMap, soilPoint.xz).xyz * 2.0 - 1.0;
         vec3 mossNormal = texture2D(mossNormalTex, mossPoint.xz).xyz * 2.0 - 1.0;
         vec3 trailNormal = texture2D(stoneNormalTex, trailUV).xyz * 2.0 - 1.0;
-        trailNormal.xy = trailNormal.xy * .61 + gritNormal * vec2(.67, -.67);
+        trailNormal.xy *= .61;
         vec3 surfaceNormal = mix(mix(soilNormal, trailNormal, packed), mossNormal, cover);
         surfaceNormal = mix(surfaceNormal, vec3(0.0, 0.0, 1.0), stone);
+        surfaceNormal = mix(surfaceNormal, gravelNormal, gravelCover);
         float detailFade = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
         surfaceNormal.xy *= detailFade * (.91 + cover * .12) * max(0.0, n.y);
         surfaceNormal = mix(surfaceNormal, vec3(-snowSlope.x, snowSlope.y, 1.0), snowCover);
@@ -439,9 +442,10 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float soilRoughness = texture2D(roughnessMap, soilPoint.xz).g;
         float mossRoughness = texture2D(mossRoughTex, mossPoint.xz).g;
         float trailRoughness = texture2D(stoneRoughTex, trailUV).g;
-        trailRoughness = mix(.82 + .12 * trailRoughness, trailRoughness, grit);
+        trailRoughness = .82 + .12 * trailRoughness;
         float dryRoughness = mix(mix(soilRoughness, trailRoughness, packed), mossRoughness, cover);
         dryRoughness = mix(dryRoughness, .91, stone);
+        dryRoughness = mix(dryRoughness, gravelRoughness, gravelCover);
         float roughnessFactor = clamp(dryRoughness * (.97 - .16*damp) - .18*wetBank, .43, .97);
         roughnessFactor = mix(roughnessFactor, snowRoughness, snowCover);
       `);
@@ -456,33 +460,106 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
   };
 }
 
-export function makeTerrain(material: THREE.Material) {
+function pebbleGeometry(seed: number, detail: number) {
+  const rng = randomFrom(seed);
+  const geometry = new THREE.IcosahedronGeometry(1, detail);
+  const { position, normal, uv } = geometry.attributes;
+  const planes = [
+    new THREE.Vector3(.36 - rng() * .72, 1, .32 - rng() * .64).normalize().divideScalar(.65 + rng() * .21),
+    new THREE.Vector3(-.2, 1, .6).normalize().divideScalar(.86 + rng() * .1),
+    new THREE.Vector3(0, -1, 0).divideScalar(.66),
+  ];
+  for (let side = 0; side < 6; side++) {
+    const angle = (side + rng() * .45) * Math.PI / 3;
+    planes.push(new THREE.Vector3(Math.cos(angle), (rng() - .5) * .8, Math.sin(angle))
+      .normalize().divideScalar(.66 + rng() * .35));
+  }
+  const texU = rng(), texV = rng();
+  const point = new THREE.Vector3(), outward = new THREE.Vector3();
+  const colors = new Float32Array(position.count * 3);
+  // A smooth maximum of the plane distances rounds the edges without hiding the fracture faces.
+  const sharpness = 8 + rng() * 6;
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i);
+    outward.set(0, 0, 0);
+    let distance = 0;
+    for (const plane of planes) {
+      const projection = Math.max(0, plane.dot(point));
+      const weight = projection ** (sharpness - 1);
+      distance += projection * weight;
+      outward.addScaledVector(plane, weight);
+    }
+    point.multiplyScalar(distance ** (-1 / sharpness));
+    outward.normalize();
+    position.setXYZ(i, point.x, point.y, point.z);
+    normal.setXYZ(i, outward.x, outward.y, outward.z);
+    uv.setXY(i, texU + (point.x + point.y * .37) * .23, texV + (-point.z + point.y * .23) * .23);
+    // The part buried in the tread receives less ambient light.
+    const shade = .76 + .24 * THREE.MathUtils.smoothstep(point.y, -.18, .64);
+    colors.fill(shade, i * 3, i * 3 + 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+export function makeTerrain(material: THREE.Material, rock: SurfaceMaps, snow: MaterialSettings['snow']) {
   const group = new THREE.Group();
   const chunkSize = 24;
   const half = WORLD_SIZE / 2;
   const chunks = new Map<string, {
     ground: THREE.Mesh<THREE.PlaneGeometry>;
-    gravel?: THREE.InstancedMesh | null;
-    winterGravel?: THREE.InstancedMesh | null;
+    gravel?: THREE.InstancedMesh[];
+    fineGravel?: THREE.InstancedMesh[];
   }>();
   const indexOf = (value: number) => Math.floor((value + half) / chunkSize);
   const distance = 153;
   const gravelDistance = 56;
-  const winterGravelDistance = 36;
-  const pebble = new THREE.IcosahedronGeometry(1, 1);
-  const grit = new THREE.IcosahedronGeometry(1, 0);
-  const pebbleMaterial = new THREE.MeshStandardMaterial({ roughness: .91, flatShading: true });
-  const pebbleColors = ['#72675a', '#8e8170', '#9c9387', '#655c53', '#a69a86'].map(color => new THREE.Color(color));
-  const gritColors = ['#656463', '#88817a', '#9b9391', '#767b7f', '#a4a39e'].map(color => new THREE.Color(color));
+  const fineGravelDistance = 36;
+  const pebbleShapes = [107, 419, 863].map(seed => pebbleGeometry(seed, 2));
+  const gritShapes = [pebbleGeometry(1201, 0)];
+  const pebbleMaterial = new THREE.MeshStandardMaterial({
+    map: rock.color, normalMap: rock.normal, normalScale: new THREE.Vector2(.72, .72),
+    roughnessMap: rock.roughness, roughness: 1, vertexColors: true,
+  });
+  pebbleMaterial.onBeforeCompile = shader => {
+    shader.uniforms.snowAmount = snow;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float snowAmount;')
+      .replace('#include <map_fragment>', `
+        vec3 grain = texture2D(map, vMapUv).rgb;
+        float mineral = dot(grain, vec3(.2126, .7152, .0722));
+        diffuseColor.rgb *= mix(vec3(mineral), grain, .42) * mix(1.34, 1.86, smoothstep(.10, .29, mineral));
+      `)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // Use the stone's slope after instancing, independent of the viewing angle.
+        float upward = dot(normalize(vNormal), viewMatrix[1].xyz);
+        float powder = smoothstep(.10, .29, mineral);
+        float snowCap = snowAmount * smoothstep(-.32, .62, upward + .18 * (powder - .5));
+        vec3 snowColor = vec3(.67, .73, .79) * mix(.91, .98, powder);
+        diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCap);
+      `)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(mix(.56, .98, roughnessFactor), .84, snowCap);
+      `)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, snowCap * .82));
+      `);
+  };
+  const pebbleColors = ['#e1e2df', '#f7eed8', '#cedadd', '#bfc3c0', '#f5f3ed'].map(color => new THREE.Color(color));
+  const gritColors = ['#d3d4d1', '#e4dbcd', '#eee9e5', '#c6cbd0', '#f2efe7'].map(color => new THREE.Color(color));
   const pose = new THREE.Object3D();
+  const up = new THREE.Vector3(0, 1, 0);
+  const groundNormal = new THREE.Vector3();
+  const tilt = new THREE.Euler(0, 0, 0, 'YXZ');
+  const stoneRotation = new THREE.Quaternion();
 
-  function makeGravel(x: number, z: number, ground: THREE.Mesh<THREE.PlaneGeometry>, winterGrit = false) {
+  function makeGravel(x: number, z: number, ground: THREE.Mesh<THREE.PlaneGeometry>, fine = false) {
     // A conservative bound avoids sampling chunks well away from every trail.
-    if (pathDistance(ground.position.x, ground.position.z) > 30) return;
-    const rng = randomFrom(82037 + indexOf(x) * 31469 + indexOf(z) * 27487 + (winterGrit ? 2549 : 0));
+    if (pathDistance(ground.position.x, ground.position.z) > 30) return [];
+    const rng = randomFrom(82037 + indexOf(x) * 31469 + indexOf(z) * 27487 + (fine ? 2549 : 0));
     const pebbles: { x: number; z: number; size: number }[] = [];
-    const cells = winterGrit ? 132 : 60;
-    const trailLimit = winterGrit ? 1.17 : 1.63;
+    const cells = fine ? 132 : 60;
+    const trailLimit = fine ? 1.17 : 1.63;
     const spacing = chunkSize / cells;
     for (let row = 0; row < cells; row++) {
       for (let col = 0; col < cells; col++) {
@@ -492,17 +569,21 @@ export function makeTerrain(material: THREE.Material) {
         const patch = noise((x + px) * .76, (z + pz) * .76 + 9);
         const shoulder = THREE.MathUtils.smoothstep(trail, .25, .92)
           * (1 - THREE.MathUtils.smoothstep(trail, 1.18, 1.63));
-        const density = winterGrit
+        const density = fine
           ? (.58 + patch * .29) * (1 - THREE.MathUtils.smoothstep(trail, .48, trailLimit))
           : .17 + patch * .17 + shoulder * .42;
         if (rng() > density || waterRatio(x + px, z + pz) < 1.02) continue;
-        const size = winterGrit ? .008 + rng() ** 2.5 * .034 : .013 + rng() ** 2.8 * .058;
+        const size = fine ? .008 + rng() ** 2.5 * .034 : .013 + rng() ** 2.8 * .058;
         pebbles.push({ x: px, z: pz, size });
       }
     }
-    if (pebbles.length === 0) return;
-    const mesh = new THREE.InstancedMesh(winterGrit ? grit : pebble, pebbleMaterial, pebbles.length);
-    const colors = winterGrit ? gritColors : pebbleColors;
+    const shapes = fine ? gritShapes : pebbleShapes;
+    const batches = shapes.slice(0, pebbles.length).map((shape, variant) => {
+      const mesh = new THREE.InstancedMesh(shape, pebbleMaterial, Math.ceil((pebbles.length - variant) / shapes.length));
+      mesh.receiveShadow = true;
+      return mesh;
+    });
+    const colors = fine ? gritColors : pebbleColors;
     const { position } = ground.geometry.attributes;
     const resolution = ground.geometry.parameters.widthSegments;
     const step = chunkSize / resolution;
@@ -513,19 +594,25 @@ export function makeTerrain(material: THREE.Material) {
       const u = gx - col, v = gz - row;
       const nw = row * stride + col, sw = nw + stride;
       const ne = nw + 1, se = sw + 1;
-      // Ground each pebble on the actual terrain triangle, including stitched chunk edges.
-      const height = u + v <= 1
-        ? position.getY(nw) * (1 - u - v) + position.getY(ne) * u + position.getY(sw) * v
-        : position.getY(se) * (u + v - 1) + position.getY(ne) * (1 - v) + position.getY(sw) * (1 - u);
-      pose.position.set(x + detail.x, height, z + detail.z);
-      pose.rotation.set((rng() - .5) * .55, rng() * Math.PI * 2, (rng() - .5) * .55);
+      // Seat each stone in the rendered triangle and follow its slope at stitched edges.
+      const nwY = position.getY(nw), neY = position.getY(ne);
+      const swY = position.getY(sw), seY = position.getY(se);
+      const upper = u + v <= 1;
+      const dx = upper ? neY - nwY : seY - swY;
+      const dz = upper ? swY - nwY : seY - neY;
+      const height = upper ? nwY + u * dx + v * dz : seY - (1 - u) * dx - (1 - v) * dz;
+      groundNormal.set(-dx, step, -dz).normalize();
+      pose.position.set(x + detail.x, height - detail.size * .045, z + detail.z);
+      tilt.set((rng() - .5) * .36, rng() * Math.PI * 2, (rng() - .5) * .36);
+      pose.quaternion.setFromUnitVectors(up, groundNormal).multiply(stoneRotation.setFromEuler(tilt));
       pose.scale.set(detail.size, detail.size * (.26 + rng() * .26), detail.size * (.51 + rng() * .43));
       pose.updateMatrix();
-      mesh.setMatrixAt(i, pose.matrix);
-      mesh.setColorAt(i, colors[Math.floor(rng() * colors.length)]);
+      const mesh = batches[i % shapes.length];
+      const instance = Math.floor(i / shapes.length);
+      mesh.setMatrixAt(instance, pose.matrix);
+      mesh.setColorAt(instance, colors[Math.floor(rng() * colors.length)]);
     }
-    mesh.receiveShadow = true;
-    return mesh;
+    return batches;
   }
 
   function createChunk(x: number, z: number) {
@@ -559,18 +646,17 @@ export function makeTerrain(material: THREE.Material) {
     return ground;
   }
 
-  function update(px: number, pz: number, winter: boolean) {
-    for (const [key, { ground, gravel, winterGravel }] of chunks) {
+  function update(px: number, pz: number) {
+    for (const [key, { ground, gravel, fineGravel }] of chunks) {
       const range = Math.hypot(ground.position.x - px, ground.position.z - pz);
       if (range <= distance + chunkSize * 1.8) {
-        if (gravel) gravel.visible = range <= gravelDistance;
-        if (winterGravel) winterGravel.visible = winter && range <= winterGravelDistance;
+        for (const batch of gravel ?? []) batch.visible = range <= gravelDistance;
+        for (const batch of fineGravel ?? []) batch.visible = range <= fineGravelDistance;
         continue;
       }
       group.remove(ground);
       ground.geometry.dispose();
-      for (const batch of [gravel, winterGravel]) {
-        if (!batch) continue;
+      for (const batch of [...(gravel ?? []), ...(fineGravel ?? [])]) {
         group.remove(batch);
         batch.dispose();
       }
@@ -589,12 +675,12 @@ export function makeTerrain(material: THREE.Material) {
           group.add(chunk.ground);
         }
         if (range <= gravelDistance && chunk.gravel === undefined) {
-          chunk.gravel = makeGravel(x, z, chunk.ground) ?? null;
-          if (chunk.gravel) group.add(chunk.gravel);
+          chunk.gravel = makeGravel(x, z, chunk.ground);
+          for (const batch of chunk.gravel) group.add(batch);
         }
-        if (winter && range <= winterGravelDistance && chunk.winterGravel === undefined) {
-          chunk.winterGravel = makeGravel(x, z, chunk.ground, true) ?? null;
-          if (chunk.winterGravel) group.add(chunk.winterGravel);
+        if (range <= fineGravelDistance && chunk.fineGravel === undefined) {
+          chunk.fineGravel = makeGravel(x, z, chunk.ground, true);
+          for (const batch of chunk.fineGravel) group.add(batch);
         }
       }
     }
