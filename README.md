@@ -1,6 +1,6 @@
 # Småland Bossimulator
 
-Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen rond Holmahult. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd.
+Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen van Småland. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd.
 
 ## Starten
 
