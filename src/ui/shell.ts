@@ -85,11 +85,19 @@ export function makeShell(app: HTMLElement) {
   return { message, hideNotice, progress, finishLoading, failLoading };
 }
 
-export function bindPanels(app: HTMLElement, coarse: MediaQueryList, closeAssets: () => void) {
+export function bindPanels(app: HTMLElement, coarse: MediaQueryList, closeAssets: () => void, pauseWalk: () => void) {
   const panel = element('panel');
   const assetsPanel = element('asset-panel');
   const assetsButton = element('edit-assets');
   const settingsButton = element('settings');
+  const creditsButton = element('open-credits');
+  const creditsDialog = element<HTMLDialogElement>('credits-dialog');
+
+  creditsButton.addEventListener('click', () => {
+    pauseWalk();
+    creditsDialog.showModal();
+  });
+  creditsDialog.addEventListener('close', () => creditsButton.focus({ preventScroll: true }));
 
   function showAssets(open: boolean) {
     if (open) showSettings(false);

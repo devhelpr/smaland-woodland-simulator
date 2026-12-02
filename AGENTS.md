@@ -7,6 +7,7 @@ This is a first-person woodland walk and adventure set in a seeded, 456 × 456 m
 - Run `npm ci` to install dependencies, `npm run dev` for local development, and `npm run build` for type checking and the production build.
 - Preserve seeded layouts and keyboard, mouse, and touch controls unless the task changes them. Keep player-facing copy available in English and Dutch, with English as the default.
 - Preserve compatibility with saved asset sets and imported JSON recipes. Keep texture credits in the README when changing assets.
+- When using a whitepaper or other research publication for the simulator, add its original title, all authors, publication year, source link, and a short description of its contribution to the in-game Credits dialog in `index.html`. Localize the contribution in English and Dutch.
 - Build after code changes. For visible or interactive changes, smoke-test the affected flow in a browser and report any checks you could not run.
 
 ## Feature folders

@@ -18,8 +18,8 @@ async function startSimulator() {
   const coarse = matchMedia('(pointer: coarse)');
   const view = await makeForestView(app, canvas, shell.progress, waitForPaint);
   const settings = makeSettingsPanel(applySettings, applyQuality, view.setWinter);
-  const assets = makeWorldEditor(app, view, () => settings.nightMode, () => session.pauseForPreview());
-  const panels = bindPanels(app, coarse, assets.close);
+  const assets = makeWorldEditor(app, view, () => settings.nightMode, () => session.pauseIfActive());
+  const panels = bindPanels(app, coarse, assets.close, () => session.pauseIfActive());
   const session = makeWalkSession({
     app, canvas, coarse, scene: view.scene, camera: view.camera, world: view.world,
     settings, panels, message: shell.message, hideNotice: shell.hideNotice, onModeChange: applySettings,

@@ -325,7 +325,7 @@ export function makeWalkSession({
   return {
     player, setReady, setFlashlight, pause, update: updateCamera,
     get inAdventure() { return Boolean(simulatorView); },
-    pauseForPreview() {
+    pauseIfActive() {
       if (input.walking || input.locking) pause();
     },
   };

@@ -85,6 +85,7 @@
         </div>
         <div class="panel-footer">
           <button id="reset" type="button" data-icon="reset" data-i18n="resetDefaults">Restore defaults</button>
+          <button id="open-credits" type="button" aria-haspopup="dialog" aria-controls="credits-dialog" data-icon="book" data-i18n="credits">Credits</button>
         </div>
       </aside>
 
@@ -255,6 +256,44 @@
           <dt>R</dt><dd data-i18n="controlsReset">Return to the starting point</dd>
         </dl>
         <p data-i18n="controlsTouch">On a touchscreen, use the arrows to walk. Drag across the forest to look around.</p>
+      </dialog>
+      <dialog id="credits-dialog" aria-labelledby="credits-title">
+        <form method="dialog"><button type="submit" class="bare" aria-label="Close" data-i18n-aria-label="close" data-icon="close"></button></form>
+        <h2 id="credits-title" data-i18n="credits">Credits</h2>
+        <ul class="credits-list" role="list">
+          <li>
+            <a href="https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf" lang="en" target="_blank" rel="noopener noreferrer">Terrain Rendering in Frostbite Using Procedural Shader Splatting</a>
+            <p>Johan Andersson · 2007 · <span data-i18n="creditTerrain">Terrain material blending</span></p>
+          </li>
+          <li>
+            <a href="https://cgg.mff.cuni.cz/publications/an-analytic-model-for-full-spectral-sky-dome-radiance/" lang="en" target="_blank" rel="noopener noreferrer">An Analytic Model for Full Spectral Sky-Dome Radiance</a>
+            <p>Lukáš Hošek, Alexander Wilkie · 2012 · <span data-i18n="creditSkylight">Daytime sky</span></p>
+          </li>
+          <li>
+            <a href="https://cgg.mff.cuni.cz/publications/adding-a-solar-radiance-function-to-the-hosek-wilkie-skylight-model/" lang="en" target="_blank" rel="noopener noreferrer">Adding a Solar-Radiance Function to the Hošek-Wilkie Skylight Model</a>
+            <p>Lukáš Hošek, Alexander Wilkie · 2013 · <span data-i18n="creditSunlight">Direct sunlight</span></p>
+          </li>
+          <li>
+            <a href="https://userpages.cs.umbc.edu/olano/papers/theses/Zhang2015.pdf" lang="en" target="_blank" rel="noopener noreferrer">Real-time Realistic Rendering of Sunrise and Sunset on the Ocean</a>
+            <p>Yuping Zhang · 2015 · <span data-i18n="creditSunriseSunset">Sunrise and sunset rendering</span></p>
+          </li>
+          <li>
+            <a href="https://jcgt.org/published/0002/02/01/paper.pdf" lang="en" target="_blank" rel="noopener noreferrer">Simple Analytic Approximations to the CIE XYZ Color Matching Functions</a>
+            <p>Chris Wyman, Peter-Pike Sloan, Peter Shirley · 2013 · <span data-i18n="creditColorMatching">Spectral color conversion</span></p>
+          </li>
+          <li>
+            <a href="https://www.cambridge.org/core/journals/journal-of-navigation/article/abs/calculation-of-astronomical-refraction-in-marine-navigation/C11786A8CFD408E9959C0EDCB9A64960" lang="en" target="_blank" rel="noopener noreferrer">The Calculation of Astronomical Refraction in Marine Navigation</a>
+            <p>G. G. Bennett · 1982 · <span data-i18n="creditRefraction">Solar refraction near the horizon</span></p>
+          </li>
+          <li>
+            <a href="https://graphics.stanford.edu/courses/cs348b-competition/cs348b-14/first_report.pdf" lang="en" target="_blank" rel="noopener noreferrer">Rendering Aurora</a>
+            <p>Tao Du, Wenlong Lu · 2014 · <span data-i18n="creditAuroraMotion">Inspiration for aurora color and motion</span></p>
+          </li>
+          <li>
+            <a href="https://www.cs.rpi.edu/~cutler/classes/advancedgraphics/S09/final_projects/ng.pdf" lang="en" target="_blank" rel="noopener noreferrer">Aurora Rendering with Sheet Modeling Technique</a>
+            <p>Yi Xiang Ng · 2009 · <span data-i18n="creditAuroraCurtains">Aurora curtain shapes</span></p>
+          </li>
+        </ul>
       </dialog>
     </main>
     <div id="forest-loading">
