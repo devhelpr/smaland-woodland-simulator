@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LoadingProgress } from '../ui/shell';
 import { createWorld } from '../world/create-world';
 import { auroraDefaults } from './aurora';
+import { makeBloom } from './bloom';
 import { makeColorGrade } from './color-grade';
 import { moonDirection } from './night-sky';
 import { makeSky } from './sky';
@@ -20,6 +21,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const colorGrade = makeColorGrade(renderer);
+  const bloom = makeBloom(renderer);
 
   const scene = new THREE.Scene();
   const fog = new THREE.FogExp2('#aab5a5', .022);
@@ -63,6 +65,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     camera.fov = w < 650 ? 73 : 64;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    bloom.resize();
     water.resize(reflectionSize, Math.max(.1, camera.aspect));
   }
 
@@ -147,6 +150,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   function applyQuality(quality: Quality, settings: EnvironmentSettings, player: Position, inAdventure: boolean) {
     const ratio = { low: .82, balanced: 1.16, high: 1.65 }[quality];
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+    bloom.setQuality(quality);
     renderer.shadowMap.enabled = quality !== 'low';
     const shadowSize = quality === 'high' ? 3072 : 2048;
     for (const { shadow } of [sun, moon]) {
@@ -196,7 +200,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     }
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow(player, settings, inAdventure);
     snow.update(uniforms.snow.value > 0, camera, delta, uniforms.wind.value);
-    renderer.render(scene, camera);
+    bloom.render(scene, camera, settings.nightMode);
     colorGrade.apply();
   }
 
