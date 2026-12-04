@@ -33,7 +33,6 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   const winterButton = element<HTMLButtonElement>('winter-snow');
   const flashlightHint = element('flashlight-hint');
   const flashlightTouch = element('flashlight-touch');
-  const sunsetButton = element<HTMLButtonElement>('sunset-view');
   const sharedColorFilter = { ...defaultColorFilter };
   const config = { ...defaults };
   let preset: Preset = 'morning';
@@ -87,14 +86,17 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
     auroraButton.setAttribute('aria-pressed', String(skyMode === 'aurora'));
     auroraControls.hidden = skyMode !== 'aurora';
     flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
-    sunsetButton.hidden = nightMode || (preset !== 'goldenHour' && preset !== 'autumn') || config.sun > 24;
   }
   sync();
 
-  function toggleNight(mode: Exclude<SkyMode, 'day'>) {
-    skyMode = skyMode === mode ? 'day' : mode;
+  function setSkyMode(mode: SkyMode) {
+    if (skyMode === mode) return;
+    skyMode = mode;
     sync();
     onChange();
+  }
+  function toggleNight(mode: Exclude<SkyMode, 'day'>) {
+    setSkyMode(skyMode === mode ? 'day' : mode);
   }
   nightButton.addEventListener('click', () => toggleNight('clearNight'));
   auroraButton.addEventListener('click', () => toggleNight('aurora'));
@@ -128,6 +130,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
 
   return {
     config,
+    setSkyMode,
     get preset() { return preset; },
     get nightMode() { return skyMode !== 'day'; },
     get skyMode() { return skyMode; },

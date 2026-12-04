@@ -63,7 +63,7 @@ export const translations = {
   playAdventure: { nl: 'Speel het avontuur', en: 'Play the adventure' },
   goToLake: { nl: 'Naar het meer', en: 'Go to the lake' },
   goToTowers: { nl: 'Naar de jachttorens', en: 'Go to the hunting towers' },
-  watchSunset: { nl: 'Bekijk zonsondergang', en: 'Watch the sunset' },
+  watchMoon: { nl: 'Bekijk ’s nachts de maan', en: 'Watch the moon at night' },
   adventureKicker: { nl: 'Avontuur in Småland', en: 'An adventure in Småland' },
   adventureTitle: { nl: 'Het laatste dwaallicht', en: 'The Last Will-o’-the-Wisp' },
   adventureInstructionsStart: { nl: 'Volg het licht op je kaart. Elke scherf herstelt één leven. Druk op', en: 'Follow the light on your map. Each shard restores one heart. Press' },

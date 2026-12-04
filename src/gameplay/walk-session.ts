@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { EnvironmentSettings } from '../rendering/weather';
+import { moonDirection } from '../rendering/night-sky';
+import type { EnvironmentSettings, SkyMode } from '../rendering/weather';
 import { element } from '../ui/dom';
 import { onLanguageChange, setLabel, t, type MessageKey } from '../ui/i18n';
 import type { bindPanels } from '../ui/shell';
 import type { createWorld } from '../world/create-world';
-import { sunsetOverlook, towers } from '../world/landmarks';
+import { towers } from '../world/landmarks';
 import { heightAt, lake, pathX, SPAWN_Z, WORLD_SIZE } from '../world/terrain';
 import { makeAdventure } from './adventure/adventure';
 import { makeMinimap } from './minimap';
@@ -17,7 +18,7 @@ type WalkSessionOptions = {
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
   world: Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'structures' | 'adventureSurfaces'>;
-  settings: Pick<EnvironmentSettings, 'nightMode' | 'config'>;
+  settings: Pick<EnvironmentSettings, 'nightMode' | 'config'> & { setSkyMode: (mode: SkyMode) => void };
   panels: ReturnType<typeof bindPanels>;
   message: (key: MessageKey) => void;
   hideNotice: () => void;
@@ -37,7 +38,7 @@ export function makeWalkSession({
   const adventureExit = element('adventure-exit');
   const adventureTouch = element('adventure-touch-actions');
   const lakeButton = element<HTMLButtonElement>('lake-view');
-  const sunsetButton = element<HTMLButtonElement>('sunset-view');
+  const moonButton = element<HTMLButtonElement>('moon-view');
   const towersButton = element<HTMLButtonElement>('towers-view');
   const towerDialog = element<HTMLDialogElement>('tower-dialog');
   const help = element<HTMLDialogElement>('help-dialog');
@@ -213,10 +214,21 @@ export function makeWalkSession({
     moveTo(lake.viewpoint);
     start(event);
   });
-  sunsetButton.addEventListener('click', event => {
+  moonButton.addEventListener('click', event => {
     if (!worldReady || input.walking || input.locking) return;
-    const { x, z, azimuth } = sunsetOverlook;
-    moveTo({ x, z, yaw: Math.atan2(-Math.sin(azimuth),-Math.cos(azimuth)), pitch: -.028 });
+    const horizontal = Math.hypot(moonDirection.x, moonDirection.z);
+    const distance = 21;
+    const x = lake.x - distance * moonDirection.x / horizontal;
+    const z = lake.z - distance * moonDirection.z / horizontal;
+    const feet = heightAt(x, z);
+    const moonElevation = Math.atan2(moonDirection.y, horizontal);
+    const lakeElevation = Math.atan2(lake.level - feet - 1.69, distance);
+    moveTo({
+      x, z, feet,
+      yaw: Math.atan2(-moonDirection.x, -moonDirection.z),
+      pitch: (moonElevation + lakeElevation) / 2,
+    });
+    settings.setSkyMode('clearNight');
     start(event);
   });
   towersButton.addEventListener('click', () => {
@@ -317,7 +329,7 @@ export function makeWalkSession({
   function setReady(ready: boolean) {
     worldReady = ready;
     walkButton.disabled = adventureEntry.disabled = adventurePlay.disabled = !ready;
-    lakeButton.disabled = sunsetButton.disabled = towersButton.disabled = !ready;
+    lakeButton.disabled = moonButton.disabled = towersButton.disabled = !ready;
     forestPreview.disabled = lakePreview.disabled = !ready;
     if (!ready && towerDialog.open) towerDialog.close();
   }
