@@ -323,7 +323,7 @@ export function makeWalkSession({
   }
 
   return {
-    player, setReady, setFlashlight, pause, update: updateCamera,
+    player, setReady, setFlashlight, pause, update: updateCamera, setMapTheme: minimap.setTheme,
     get inAdventure() { return Boolean(simulatorView); },
     pauseIfActive() {
       if (input.walking || input.locking) pause();

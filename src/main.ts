@@ -3,6 +3,7 @@ import { makeWalkSession } from './gameplay/walk-session';
 import { makeForestView } from './rendering/forest-view';
 import type { Quality, Setting } from './rendering/weather';
 import { element } from './ui/dom';
+import { applyEnvironmentTheme, environmentTheme } from './ui/environment-theme';
 import { bindLanguageToggle } from './ui/i18n';
 import { mountIcons } from './ui/icons';
 import { makeSettingsPanel } from './ui/settings-panel';
@@ -28,6 +29,9 @@ async function startSimulator() {
   function applySettings(changed?: Setting) {
     if (!settings.nightMode && changed !== 'saturation' && changed !== 'vibrance') session.setFlashlight(false);
     view.applyEnvironment(settings, session.player, session.inAdventure, changed);
+    const theme = environmentTheme(settings, session.inAdventure);
+    applyEnvironmentTheme(app, theme, settings.winter);
+    session.setMapTheme(theme, settings.winter);
   }
 
   function applyQuality(quality: Quality) {

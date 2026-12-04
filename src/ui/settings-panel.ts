@@ -98,7 +98,10 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
   }
   nightButton.addEventListener('click', () => toggleNight('clearNight'));
   auroraButton.addEventListener('click', () => toggleNight('aurora'));
-  winterButton.addEventListener('click', () => setWinter(!winter));
+  winterButton.addEventListener('click', () => {
+    setWinter(!winter);
+    onChange();
+  });
   for (const button of presetButtons) {
     button.addEventListener('click', () => {
       skyMode = 'day';
@@ -128,6 +131,7 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
     get preset() { return preset; },
     get nightMode() { return skyMode !== 'day'; },
     get skyMode() { return skyMode; },
+    get winter() { return winter; },
     get quality() { return qualitySelect.value as Quality; },
   };
 }
