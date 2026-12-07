@@ -204,8 +204,18 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     colorGrade.apply();
   }
 
+  function renderRunner({ scene, camera: runnerCamera }: { scene: THREE.Scene; camera: THREE.PerspectiveCamera }) {
+    if (runnerCamera.aspect !== camera.aspect || runnerCamera.fov !== camera.fov) {
+      runnerCamera.aspect = camera.aspect;
+      runnerCamera.fov = camera.fov;
+      runnerCamera.updateProjectionMatrix();
+    }
+    bloom.render(scene, runnerCamera, false);
+    colorGrade.apply();
+  }
+
   return {
     renderer, scene, camera, world, skydome, sunDirection, sun,
-    resize, updateShadow, applyEnvironment, applyQuality, invalidateAssets, advanceTime, setWinter, render,
+    resize, updateShadow, applyEnvironment, applyQuality, invalidateAssets, advanceTime, setWinter, render, renderRunner,
   };
 }

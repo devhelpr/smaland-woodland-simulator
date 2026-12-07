@@ -9,6 +9,7 @@ import { towers } from '../world/landmarks';
 import { heightAt, lake, pathX, SPAWN_Z, WORLD_SIZE } from '../world/terrain';
 import { makeAdventure } from './adventure/adventure';
 import { makeMinimap } from './minimap';
+import { makeRunner } from './runner/runner';
 import { makeWalkInput, type WalkAction } from './walk-input';
 
 type WalkSessionOptions = {
@@ -17,7 +18,7 @@ type WalkSessionOptions = {
   coarse: MediaQueryList;
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
-  world: Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'structures' | 'adventureSurfaces'>;
+  world: Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'structures' | 'adventureSurfaces' | 'trailSurfaces'>;
   settings: Pick<EnvironmentSettings, 'nightMode' | 'config'> & { setSkyMode: (mode: SkyMode) => void };
   panels: ReturnType<typeof bindPanels>;
   message: (key: MessageKey) => void;
@@ -37,6 +38,7 @@ export function makeWalkSession({
   const adventureMenu = element('adventure-menu');
   const adventureExit = element('adventure-exit');
   const adventureTouch = element('adventure-touch-actions');
+  const runnerEntry = element<HTMLButtonElement>('runner-entry');
   const lakeButton = element<HTMLButtonElement>('lake-view');
   const moonButton = element<HTMLButtonElement>('moon-view');
   const towersButton = element<HTMLButtonElement>('towers-view');
@@ -67,6 +69,12 @@ export function makeWalkSession({
     adventureSurfaces,
   );
   scene.add(adventure.group);
+  let runnerSettingsOpen = false;
+  const runner = makeRunner(app, canvas, world, () => {
+    intro.hidden = false;
+    panels.showSettings(runnerSettingsOpen);
+    runnerEntry.focus({ preventScroll: true });
+  });
   const forestPreview = element<HTMLButtonElement>('asset-forest-view');
   const lakePreview = element<HTMLButtonElement>('asset-lake-view');
   let hasWalked = false;
@@ -163,11 +171,23 @@ export function makeWalkSession({
     onDragFallback: () => message('mouseDrag'),
     onAction: runWalkAction,
   });
-  const { pause } = input;
+  function pause() {
+    if (runner.view) runner.pause();
+    else input.pause();
+  }
   function start(event: MouseEvent) {
     if (worldReady) input.start(event);
   }
   walkButton.addEventListener('click', start);
+  runnerEntry.addEventListener('click', () => {
+    if (!worldReady || input.walking || input.locking || simulatorView || runner.view) return;
+    hideNotice();
+    runnerSettingsOpen = panels.settingsOpen;
+    panels.showAssets(false);
+    panels.showSettings(false);
+    intro.hidden = true;
+    runner.enter();
+  });
   adventureEntry.addEventListener('click', () => {
     if (!worldReady || input.walking || input.locking || simulatorView) return;
     hideNotice();
@@ -264,7 +284,7 @@ export function makeWalkSession({
     if (document.hidden && simulatorView && (input.walking || input.locking)) pause();
   });
   coarse.addEventListener('change', () => {
-    if (input.walking) pause();
+    if (input.walking || runner.view) pause();
     app.classList.toggle('touch', coarse.matches);
   });
   app.classList.toggle('touch', coarse.matches);
@@ -276,6 +296,10 @@ export function makeWalkSession({
   }
 
   function updateCamera(delta: number, elapsed: number) {
+    if (runner.view) {
+      runner.update(delta);
+      return;
+    }
     if (input.walking) {
       look(input.turn * Math.PI / 2 * delta, input.tilt * 1.2 * delta);
     }
@@ -328,6 +352,8 @@ export function makeWalkSession({
 
   function setReady(ready: boolean) {
     worldReady = ready;
+    runner.setReady(ready);
+    runnerEntry.disabled = !ready;
     walkButton.disabled = adventureEntry.disabled = adventurePlay.disabled = !ready;
     lakeButton.disabled = moonButton.disabled = towersButton.disabled = !ready;
     forestPreview.disabled = lakePreview.disabled = !ready;
@@ -336,9 +362,10 @@ export function makeWalkSession({
 
   return {
     player, setReady, setFlashlight, pause, update: updateCamera, setMapTheme: minimap.setTheme,
+    get runnerView() { return runner.view; },
     get inAdventure() { return Boolean(simulatorView); },
     pauseIfActive() {
-      if (input.walking || input.locking) pause();
+      if (input.walking || input.locking || runner.view) pause();
     },
   };
 }

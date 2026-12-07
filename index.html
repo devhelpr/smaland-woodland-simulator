@@ -147,11 +147,42 @@
         <div class="intro-actions">
           <button id="walk" type="button" data-icon="footprints" disabled>Start walking</button>
           <button id="adventure-entry" type="button" data-icon="lantern" disabled data-i18n="playAdventure">Play the adventure</button>
+          <button id="runner-entry" type="button" data-icon="footprints" aria-haspopup="dialog" aria-controls="runner-menu" disabled data-i18n="runnerTitle">Forest Run</button>
           <button id="lake-view" type="button" data-icon="water" disabled data-i18n="goToLake">Go to the lake</button>
           <button id="towers-view" type="button" aria-haspopup="dialog" aria-controls="tower-dialog" data-icon="pin" disabled data-i18n="goToTowers">Go to the hunting towers</button>
           <button id="moon-view" type="button" data-icon="moon" disabled data-i18n="watchMoon">Watch the moon at night</button>
         </div>
       </section>
+      <dialog id="runner-menu" aria-labelledby="runner-title" aria-describedby="runner-description runner-crash-cause">
+        <h2 id="runner-title">Forest Run</h2>
+        <p id="runner-description" data-i18n="runnerDescription">Dodge charging wildlife and boulders as the pace picks up. Jump over logs and watch for animals coming straight at you or from the sides.</p>
+        <p id="runner-crash-cause" hidden></p>
+        <p class="runner-keyboard" data-i18n="runnerKeyboard">Use A / D or ← / → to switch lanes, Space to jump, and Esc to pause.</p>
+        <dl class="runner-stats">
+          <div id="runner-final-distance-stat" hidden><dt data-i18n="runnerDistance">Distance</dt><dd id="runner-final-distance"></dd></div>
+          <div><dt data-i18n="runnerBest">Best distance</dt><dd id="runner-final-best"></dd></div>
+        </dl>
+        <div class="runner-actions">
+          <button id="runner-play" type="button" autofocus>Start running</button>
+          <button id="runner-exit" type="button" data-i18n="returnToSimulator">Return to the simulator</button>
+          <button data-language-toggle class="language-toggle" type="button" lang="nl" title="Schakel over naar Nederlands" aria-label="Schakel over naar Nederlands">NL</button>
+        </div>
+      </dialog>
+      <section id="runner-hud" aria-label="Run status" data-i18n-aria-label="runnerStatus" hidden>
+        <dl class="runner-stats">
+          <div><dt data-i18n="runnerDistance">Distance</dt><dd id="runner-distance"></dd></div>
+          <div><dt data-i18n="runnerBest">Best distance</dt><dd id="runner-best"></dd></div>
+        </dl>
+        <button id="runner-pause" type="button" class="icon-button" aria-label="Pause" data-i18n-aria-label="pause" data-icon="pause"></button>
+        <p id="runner-warning" role="status" hidden></p>
+      </section>
+      <div id="runner-controls" role="group" aria-label="Runner controls" data-i18n-aria-label="runnerControls" hidden>
+        <div>
+          <button id="runner-left" type="button" aria-label="Left" data-i18n-aria-label="left">←</button>
+          <button id="runner-right" type="button" aria-label="Right" data-i18n-aria-label="right">→</button>
+        </div>
+        <button id="runner-jump" type="button" data-i18n="runnerJump">Jump</button>
+      </div>
       <section id="adventure-menu" role="dialog" aria-modal="true" aria-labelledby="adventure-title" hidden>
         <div class="adventure-card">
           <header class="adventure-card-header">

@@ -1371,6 +1371,15 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
 
   return {
     group, habitat, collides, detail,
+    trailTree(kind: 'spruce' | 'pine') {
+      const index = treeKinds.indexOf(kind);
+      const model = coreModels[index].get(0) ?? lodTrees[index];
+      return {
+        trunk: model.middleWood,
+        crown: model.middle,
+        canopy: foliageMaterials[index].middle.map!,
+      };
+    },
     preview(id: string, showFoliage: boolean, draft = assets) {
       const kind = treeKinds.indexOf(id as TreeKind);
       if (kind >= 0) {

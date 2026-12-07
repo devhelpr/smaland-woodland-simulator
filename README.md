@@ -35,6 +35,10 @@ Kies **Speel het avontuur** voor *Het laatste dwaallicht*. Boswachter Liv is ver
 - Scherven en verjaagde wachters leveren punten op. Bij winst krijg je bonuspunten voor de resterende tijd en levens. Je hoogste score wordt lokaal opgeslagen.
 - Gebruik **Esc** of de pauzeknop om het spel stil te zetten. Vanuit het pauzemenu kun je de laatste herinnering herlezen, verder spelen of terugkeren naar de simulator.
 
+## Bosrun
+
+Kies **Bosrun** om over een eindeloos bospad te rennen. Wissel van baan met **A / D** of **← / →** en spring over stammen met de **spatiebalk**. Op een aanraakscherm gebruik je de knoppen in beeld. Elanden en vossen stormen van voren op je af. Herten en wilde zwijnen vallen aan vanaf de berm. Let op de waarschuwing en wijk uit naar een andere baan. Je kunt ook over een vos heen springen. Het tempo stijgt onderweg en een botsing beëindigt de run. Gebruik **Esc** of de pauzeknop om te pauzeren. Je beste afstand wordt lokaal opgeslagen.
+
 ## Asseteditor
 
 Open **Assets** en kies een categorie. Wijzigingen zijn meteen zichtbaar. Bij schuifregelaars voor takken, bladeren en naalden zie je het losse model tijdens het slepen veranderen. Het bos werkt bij zodra je de schuifregelaar loslaat. Met **Bospad** en **Meeroever** wissel je van kijkpunt tijdens het bewerken.
