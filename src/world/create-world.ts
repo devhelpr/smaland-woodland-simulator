@@ -57,5 +57,5 @@ export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.C
   const terrain = makeTerrain(ground.material, rock, uniforms.snow);
   const structures = makeStructures(bark, barkNormal, uniforms.snow);
 
-  return { uniforms, forest, forestFloor, water, ground, terrain, structures, trailSurfaces: { floor, gravel, rock, bark, barkNormal }, adventureSurfaces: { rock, moss, bark, barkNormal, featherMoss } };
+  return { uniforms, forest, forestFloor, water, ground, terrain, structures, trailSurfaces: { floor, gravel, bark, barkNormal, featherMoss }, adventureSurfaces: { rock, moss, bark, barkNormal, featherMoss } };
 }

@@ -5,11 +5,12 @@ import { randomFrom } from '../../world/terrain';
 import { laneOffset, trailHeight, trailX } from './runner-trail-shape';
 import type { AnimalKind, AnimalModelFactory } from './runner-animal-models';
 import { makeWildlife } from './runner-wildlife';
+import { makeRunnerLog } from './runner-log';
 
 type TrailWorld = Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'trailSurfaces'>;
 type ObstacleKind = 'log' | 'boulder';
 export type RunnerCollision = ObstacleKind | AnimalKind;
-type Obstacle = { kind: ObstacleKind; distance: number; x: number };
+type Obstacle = { kind: ObstacleKind; distance: number; x: number; yaw: number };
 const chunkLength = 36;
 const chunkCount = 5;
 const pathHalfWidth = 2.85;
@@ -43,6 +44,7 @@ function makeGround(material: THREE.Material) {
   const colors = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
   geometry.setAttribute('color', colors);
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
   return {
     mesh,
     fill(start: number) {
@@ -67,30 +69,41 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
   scene.background = new THREE.Color('#bec9b6');
   scene.fog = new THREE.FogExp2('#bec9b6', .027);
   const sun = new THREE.DirectionalLight('#fff0cb', 2.25);
-  sun.position.set(-5, 10, -6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -17;
+  sun.shadow.camera.right = 17;
+  sun.shadow.camera.top = 19;
+  sun.shadow.camera.bottom = -19;
+  sun.shadow.camera.far = 54;
+  sun.shadow.bias = -.00035;
+  sun.shadow.normalBias = .026;
+  sun.shadow.intensity = .77;
   const skyFill = new THREE.DirectionalLight('#f0d7b6', .58);
   skyFill.position.set(6, 4, 8);
-  scene.add(sun, skyFill, new THREE.HemisphereLight('#e5efd9', '#585233', 1.6));
+  scene.add(sun, sun.target, skyFill, new THREE.HemisphereLight('#e5efd9', '#585233', 1.6));
   const groundMaterial = makeGroundMaterial(trailSurfaces);
   const makeWildlifeSlot = makeWildlife(animalModels);
   const bark = new THREE.MeshStandardMaterial({
     map: trailSurfaces.bark, normalMap: trailSurfaces.barkNormal, roughness: .95,
   });
-  const ends = new THREE.MeshStandardMaterial({ color: '#b28a5d', roughness: 1 });
-  const rock = new THREE.MeshStandardMaterial({
-    map: trailSurfaces.rock.color, normalMap: trailSurfaces.rock.normal, roughness: .97,
+  const log = makeRunnerLog(trailSurfaces, obstacleSizes.log);
+  const granite = forest.trailRocks();
+  const rockBounds = obstacleSizes.boulder;
+  const rockShapes = granite.boulders.map((source, i) => {
+    const geometry = source.clone().rotateY(.47 + i * 1.8);
+    geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox!;
+    const size = bounds.getSize(new THREE.Vector3());
+    // Match the visible tops and footprints to the runner's existing obstacle envelope.
+    geometry.translate(-(bounds.min.x + size.x / 2), 0, -(bounds.min.z + size.z / 2));
+    return {
+      geometry,
+      width: 2 * rockBounds.halfWidth / size.x,
+      height: rockBounds.height / bounds.max.y,
+      depth: 2 * rockBounds.halfDepth / size.z,
+    };
   });
-  const logShape = obstacleSizes.log;
-  const log = new THREE.CylinderGeometry(logShape.halfDepth * .86, logShape.halfDepth, logShape.halfWidth * 2, 10);
-  log.rotateZ(Math.PI / 2);
-  const stone = new THREE.IcosahedronGeometry(1, 1);
-  const vertices = stone.attributes.position;
-  for (let i = 0; i < vertices.count; i++) {
-    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
-    const variation = 1 + .10 * Math.sin(x * 13 + y * 11 + z * 7);
-    vertices.setXYZ(i, x * variation, y * variation, z * variation);
-  }
-  stone.computeVertexNormals();
 
   const trees = (['spruce', 'pine'] as const).map(kind => {
     const { trunk, crown, canopy } = forest.trailTree(kind);
@@ -134,8 +147,12 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
     }));
     const grass = batch(group, grasses, foliage, 114);
     const fern = batch(group, ferns, foliage, 30);
-    const logs = batch(group, log, [bark, ends, ends], 6);
-    const stones = batch(group, stone, rock, 18);
+    const logs = batch(group, log.geometry, log.materials, 4);
+    const stones = batch(group, granite.gravel, granite.material, 12);
+    const rocks = rockShapes.map(shape => batch(group, shape.geometry, granite.material, 4));
+    for (const prop of [logs, stones, ...rocks]) {
+      prop.castShadow = prop.receiveShadow = true;
+    }
     const obstacles: Obstacle[] = [];
     const encounter = makeWildlifeSlot();
     let animal: ReturnType<typeof encounter> | undefined;
@@ -169,7 +186,7 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
       plant([fern], 30, pathHalfWidth + .65, 7, .6, .9);
       plant([stones], 12, pathHalfWidth + .7, 10, .18, .65);
       logs.count = 0;
-      stones.count = 12;
+      for (const rock of rocks) rock.count = 0;
       obstacles.length = 0;
       animal?.model.removeFromParent();
       animal = index < 0 ? undefined : encounter(index, start + 30);
@@ -186,16 +203,20 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
           const x = trailX(distance) + offset;
           const y = trailHeight(distance, offset);
           const kind = distance === 18 || rng() < .5 ? 'log' : 'boulder';
-          obstacles.push({ kind, distance, x });
+          const style = rng();
           if (kind === 'log') {
-            place(logs, logs.count++, x, y + .17, -local, 1, 1, 1, (rng() - .5) * .22, .82);
+            const yaw = (style < .5 ? .27 : Math.PI - .27) + (style - .5) * .15;
+            obstacles.push({ kind, distance, x, yaw });
+            place(logs, logs.count++, x, y, -local, 1, 1, 1, yaw, .92);
           } else {
-            const size = obstacleSizes.boulder;
-            place(stones, stones.count++, x, y + .52, -local, size.halfWidth, .77, size.halfDepth, rng(), .88);
+            const variant = Math.floor(style * rocks.length);
+            const { width, height, depth } = rockShapes[variant];
+            obstacles.push({ kind, distance, x, yaw: 0 });
+            place(rocks[variant], rocks[variant].count++, x, y, -local, width, height, depth, 0, .94);
           }
         }
       }
-      for (const mesh of [...stands.flatMap(({ wood, leaves }) => [wood, leaves]), grass, fern, logs, stones]) {
+      for (const mesh of [...stands.flatMap(({ wood, leaves }) => [wood, leaves]), grass, fern, logs, stones, ...rocks]) {
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -206,6 +227,10 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
   }
   const chunks = Array.from({ length: chunkCount }, makeChunk);
   function update(distance: number) {
+    granite.travel.value = distance;
+    const lightCenter = trailX(distance + 11);
+    sun.target.position.set(lightCenter, 0, -11);
+    sun.position.set(lightCenter - 8, 16, -20);
     const current = Math.floor(distance / chunkLength);
     for (let index = current - 1; index < current + chunkCount - 1; index++) {
       const chunk = chunks[(index + chunkCount) % chunkCount];
@@ -222,9 +247,12 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
       if (animal?.hits(distance, x, jumpHeight)) return animal.kind;
       for (const obstacle of obstacles) {
         const size = obstacleSizes[obstacle.kind];
-        if (Math.abs(obstacle.distance - distance) < size.halfDepth + radius
-          && Math.abs(obstacle.x - x) < size.halfWidth + radius
-          && jumpHeight < size.height) return obstacle.kind;
+        const dz = obstacle.distance - distance;
+        if (Math.abs(dz) > size.halfDepth + size.halfWidth + radius || jumpHeight >= size.height) continue;
+        const dx = x - obstacle.x;
+        const sin = Math.sin(obstacle.yaw), cos = Math.cos(obstacle.yaw);
+        if (Math.abs(dx * sin + dz * cos) < size.halfDepth + radius
+          && Math.abs(dx * cos - dz * sin) < size.halfWidth + radius) return obstacle.kind;
       }
     }
   }

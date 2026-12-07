@@ -210,6 +210,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       runnerCamera.fov = camera.fov;
       runnerCamera.updateProjectionMatrix();
     }
+    renderer.shadowMap.needsUpdate = true;
     bloom.render(scene, runnerCamera, false);
     colorGrade.apply();
   }

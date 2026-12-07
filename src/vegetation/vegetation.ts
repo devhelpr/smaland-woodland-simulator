@@ -569,11 +569,13 @@ function radiusFromOrigin(geometry: THREE.BufferGeometry) {
 }
 
 function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMaps, featherMoss: THREE.Texture,
-  uniforms: MaterialSettings, mossGrowth: { value: number }, contact: { rockMossScale: { value: number }; rockSoilTint: { value: THREE.Color }; rockMossTint: { value: THREE.Color } }) {
+  uniforms: Pick<MaterialSettings, 'moss' | 'autumn' | 'snow'>, mossGrowth: { value: number },
+  contact: { rockMossScale: { value: number }; rockSoilTint: { value: THREE.Color }; rockMossTint: { value: THREE.Color } },
+  travel?: { value: number }) {
   const material = new THREE.MeshStandardMaterial({ roughness: .98 });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {
-      ...contact,
+      ...contact, ...(travel ? { trailTravel: travel } : {}),
       rockMoss: uniforms.moss, rockAutumn: uniforms.autumn, snowAmount: uniforms.snow, mossGrowth,
       graniteColor: { value: rock.color }, graniteNormal: { value: rock.normal }, graniteRough: { value: rock.roughness },
       rockMossColor: { value: moss.color }, rockFeatherMoss: { value: featherMoss },
@@ -581,9 +583,13 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMap
       contactSoil: { value: floor.color },
     });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vStoneWorld, vStoneLocal, vStoneNormal;')
+      .replace('#include <common>', `#include <common>
+        varying vec3 vStoneWorld, vStoneLocal, vStoneNormal;
+        ${travel ? 'uniform float trailTravel;' : ''}
+      `)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vStoneWorld = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        ${travel ? 'vStoneWorld.z -= trailTravel;' : ''}
         vStoneLocal = position;
         mat3 axes = mat3(instanceMatrix);
         vec3 scaleSquared = vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
@@ -659,6 +665,7 @@ function boulderMaterial(rock: SurfaceMaps, moss: SurfaceMaps, floor: SurfaceMap
         normal = normalize(mix(mix(stoneRelief, mossRelief, mossCoverage), normal, snowCap * .72));
       `);
   };
+  material.customProgramCacheKey = () => travel ? 'trail-granite' : 'woodland-granite';
   return material;
 }
 
@@ -1371,6 +1378,21 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
 
   return {
     group, habitat, collides, detail,
+    trailRocks() {
+      const travel = { value: 0 };
+      const atmosphere = { moss: { value: .84 }, autumn: { value: 0 }, snow: { value: 0 } };
+      const tint = {
+        rockMossScale: { value: 1.15 },
+        rockSoilTint: { value: new THREE.Color('#d7cfb5') },
+        rockMossTint: { value: new THREE.Color('#e3e3b2') },
+      };
+      return {
+        gravel: rock,
+        boulders: boulders.map(({ mesh }) => mesh.geometry),
+        material: boulderMaterial(maps.rock, maps.moss, maps.floor, maps.featherMoss, atmosphere, { value: 1 }, tint, travel),
+        travel,
+      };
+    },
     trailTree(kind: 'spruce' | 'pine') {
       const index = treeKinds.indexOf(kind);
       const model = coreModels[index].get(0) ?? lodTrees[index];
