@@ -172,7 +172,7 @@ export function makeWalkSession({
     onAction: runWalkAction,
   });
   function pause() {
-    if (runner.view) runner.pause();
+    if (runner.active) runner.pause();
     else input.pause();
   }
   function start(event: MouseEvent) {
@@ -180,7 +180,7 @@ export function makeWalkSession({
   }
   walkButton.addEventListener('click', start);
   runnerEntry.addEventListener('click', () => {
-    if (!worldReady || input.walking || input.locking || simulatorView || runner.view) return;
+    if (!worldReady || input.walking || input.locking || simulatorView || runner.active) return;
     hideNotice();
     runnerSettingsOpen = panels.settingsOpen;
     panels.showAssets(false);
@@ -284,7 +284,7 @@ export function makeWalkSession({
     if (document.hidden && simulatorView && (input.walking || input.locking)) pause();
   });
   coarse.addEventListener('change', () => {
-    if (input.walking || runner.view) pause();
+    if (input.walking || runner.active) pause();
     app.classList.toggle('touch', coarse.matches);
   });
   app.classList.toggle('touch', coarse.matches);
@@ -296,7 +296,7 @@ export function makeWalkSession({
   }
 
   function updateCamera(delta: number, elapsed: number) {
-    if (runner.view) {
+    if (runner.active) {
       runner.update(delta);
       return;
     }
@@ -365,7 +365,7 @@ export function makeWalkSession({
     get runnerView() { return runner.view; },
     get inAdventure() { return Boolean(simulatorView); },
     pauseIfActive() {
-      if (input.walking || input.locking || runner.view) pause();
+      if (input.walking || input.locking || runner.active) pause();
     },
   };
 }

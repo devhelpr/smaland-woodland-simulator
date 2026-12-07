@@ -3,7 +3,7 @@ import { solidPlantGeometry } from '../../vegetation/foliage-geometry';
 import type { createWorld } from '../../world/create-world';
 import { randomFrom } from '../../world/terrain';
 import { laneOffset, trailHeight, trailX } from './runner-trail-shape';
-import type { AnimalKind } from './runner-animal-models';
+import type { AnimalKind, AnimalModelFactory } from './runner-animal-models';
 import { makeWildlife } from './runner-wildlife';
 
 type TrailWorld = Pick<Awaited<ReturnType<typeof createWorld>>, 'forest' | 'trailSurfaces'>;
@@ -62,15 +62,17 @@ function makeGround(material: THREE.Material) {
   };
 }
 
-export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld) {
+export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalModels?: AnimalModelFactory) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#bec9b6');
   scene.fog = new THREE.FogExp2('#bec9b6', .027);
   const sun = new THREE.DirectionalLight('#fff0cb', 2.25);
   sun.position.set(-5, 10, -6);
-  scene.add(sun, new THREE.HemisphereLight('#e5efd9', '#585233', 1.6));
+  const skyFill = new THREE.DirectionalLight('#f0d7b6', .58);
+  skyFill.position.set(6, 4, 8);
+  scene.add(sun, skyFill, new THREE.HemisphereLight('#e5efd9', '#585233', 1.6));
   const groundMaterial = makeGroundMaterial(trailSurfaces);
-  const makeWildlifeSlot = makeWildlife();
+  const makeWildlifeSlot = makeWildlife(animalModels);
   const bark = new THREE.MeshStandardMaterial({
     map: trailSurfaces.bark, normalMap: trailSurfaces.barkNormal, roughness: .95,
   });

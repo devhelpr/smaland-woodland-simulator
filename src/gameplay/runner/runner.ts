@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { element } from '../../ui/dom';
 import { onLanguageChange, t, type MessageKey } from '../../ui/i18n';
+import type { AnimalModelFactory } from './runner-animal-models';
 import { makeRunnerTrail, type RunnerCollision } from './runner-trail';
 import { laneOffset, trailHeight, trailX } from './runner-trail-shape';
 import { animalNames, type WildlifeWarning } from './runner-wildlife';
@@ -48,6 +49,7 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 110);
   camera.rotation.order = 'YXZ';
+  let loadingModels: Promise<AnimalModelFactory | undefined> | undefined;
   let trail: ReturnType<typeof makeRunnerTrail> | undefined;
   let view: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | undefined;
   let phase: Phase = 'off';
@@ -102,8 +104,9 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     if (phase === 'ready' || phase === 'paused' || phase === 'crashed') {
       const [heading, action] = menuCopy[phase];
       title.textContent = t(heading);
-      play.textContent = t(action);
+      play.textContent = t(trail ? action : 'runnerLoadingWildlife');
     }
+    play.disabled = !ready || !trail;
     description.hidden = phase === 'crashed';
     crashLabel.hidden = phase !== 'crashed' || !crashCause;
     crashLabel.textContent = crashCause ? t(crashCause) : '';
@@ -120,22 +123,28 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     hud.hidden = controls.hidden = true;
     refreshCopy();
     if (!menu.open) menu.showModal();
-    (ready ? play : exit).focus({ preventScroll: true });
+    (play.disabled ? exit : play).focus({ preventScroll: true });
   }
 
   function enter() {
     if (!ready || phase !== 'off') return;
-    if (!trail) {
-      trail = makeRunnerTrail(world);
-      view = { scene: trail.scene, camera };
-    }
     app.classList.add('runner');
     reset();
     showMenu('ready');
+    if (!trail) {
+      loadingModels ??= import('./runner-animal-models').then(({ loadAnimalModels }) => loadAnimalModels()).catch(() => undefined);
+      void loadingModels.then(models => {
+        if (phase !== 'ready' || trail) return;
+        trail = makeRunnerTrail(world, models);
+        view = { scene: trail.scene, camera };
+        reset();
+        refreshCopy();
+      });
+    }
   }
 
   function start() {
-    if (!ready || (phase !== 'ready' && phase !== 'paused' && phase !== 'crashed')) return;
+    if (!ready || !trail || (phase !== 'ready' && phase !== 'paused' && phase !== 'crashed')) return;
     if (phase !== 'paused') reset();
     phase = 'running';
     refreshCopy();
@@ -229,9 +238,10 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     enter, pause, update,
     setReady(value: boolean) {
       ready = value;
-      play.disabled = !value;
+      play.disabled = !value || !trail;
       if (!value) pause();
     },
+    get active() { return phase !== 'off'; },
     get view() { return phase === 'off' ? undefined : view; },
   };
 }

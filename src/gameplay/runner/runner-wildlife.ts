@@ -1,14 +1,15 @@
 import { MathUtils } from 'three';
 import type { MessageKey } from '../../ui/i18n';
 import { randomFrom } from '../../world/terrain';
-import { makeAnimalModels, type AnimalKind } from './runner-animal-models';
+import { makeFallbackAnimalModels } from './runner-animal-fallback';
+import type { AnimalKind, AnimalModelFactory } from './runner-animal-models';
 import { laneOffset, trailHeight, trailX } from './runner-trail-shape';
 
 const patterns = {
-  moose: { direction: 'front', width: .48, depth: 1.24, height: 2, speed: .85 },
-  fox: { direction: 'front', width: .25, depth: .62, height: .56, speed: 1.30 },
-  deer: { direction: 'side', width: .36, depth: .94, height: 1.57, speed: .67 },
-  boar: { direction: 'side', width: .36, depth: .90, height: 1.15, speed: .63 },
+  moose: { direction: 'front', width: .48, depth: 1.24, height: 2, speed: .85, gait: 3.5 },
+  fox: { direction: 'front', width: .25, depth: .62, height: .56, speed: 1.30, gait: 7.1 },
+  deer: { direction: 'side', width: .36, depth: .94, height: 1.57, speed: .67, gait: 4.8 },
+  boar: { direction: 'side', width: .36, depth: .90, height: 1.15, speed: .63, gait: 5.2 },
 };
 const wildlife: AnimalKind[] = ['moose', 'deer', 'fox', 'boar'];
 
@@ -21,8 +22,7 @@ export type WildlifeWarning = {
   direction: 'runnerChargeAhead' | 'runnerChargeLeft' | 'runnerChargeRight';
 };
 
-export function makeWildlife() {
-  const makeModel = makeAnimalModels();
+export function makeWildlife(makeModel: AnimalModelFactory = makeFallbackAnimalModels()) {
 
   return function makeSlot() {
     const models = new Map<AnimalKind, ReturnType<typeof makeModel>>();
@@ -30,7 +30,7 @@ export function makeWildlife() {
     return function encounter(index: number, anchor: number) {
       const random = randomFrom(99271 + index * 2849);
       const kind = index < wildlife.length ? wildlife[index] : wildlife[Math.floor(random() * wildlife.length)];
-      const { direction, width, depth, height, speed } = patterns[kind];
+      const { direction, width, depth, height, speed, gait } = patterns[kind];
       const front = direction === 'front';
       const side = random() < .5 ? -1 : 1;
       const lane = index === 0 ? 0 : Math.floor(random() * 3) - 1;
@@ -66,10 +66,10 @@ export function makeWildlife() {
       root.name = kind;
       function draw(distance: number, origin: number) {
         sample(distance);
-        root.visible = pose.at > distance - 7 && (front || pose.offset * side > -3.8);
+        root.visible = pose.at > distance - 7 && pose.at < distance + 94 && (front || pose.offset * side > -3.8);
         root.position.set(pose.x, trailHeight(pose.at, pose.offset), origin - pose.at);
         root.rotation.y = pose.yaw;
-        animate(pose.travel * (kind === 'fox' ? 2.7 : 1.8) + distance * .16,
+        animate(pose.travel * speed * gait + distance * .12,
           pose.effort, distance >= warningStart);
       }
 
