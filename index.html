@@ -155,12 +155,14 @@
       </section>
       <dialog id="runner-menu" aria-labelledby="runner-title" aria-describedby="runner-description runner-crash-cause">
         <h2 id="runner-title">Forest Run</h2>
-        <p id="runner-description" data-i18n="runnerDescription">Dodge charging wildlife and boulders as the pace picks up. Jump over logs and watch for animals coming straight at you or from the sides.</p>
+        <p id="runner-description" data-i18n="runnerDescription">Follow the amber trail and collect three pieces in a row to build your multiplier. Jump over logs, duck under low trunks, and dodge charging wildlife.</p>
         <p id="runner-crash-cause" hidden></p>
-        <p class="runner-keyboard" data-i18n="runnerKeyboard">Use A / D or ← / → to switch lanes, Space to jump, and Esc to pause.</p>
+        <p class="runner-keyboard" data-i18n="runnerKeyboard">A / D or ← / → to change lanes, Space to jump, S or ↓ to duck, Esc to pause.</p>
         <dl class="runner-stats">
           <div id="runner-final-distance-stat" hidden><dt data-i18n="runnerDistance">Distance</dt><dd id="runner-final-distance"></dd></div>
+          <div id="runner-final-score-stat" hidden><dt data-i18n="score">Score</dt><dd id="runner-final-score"></dd></div>
           <div><dt data-i18n="runnerBest">Best distance</dt><dd id="runner-final-best"></dd></div>
+          <div><dt data-i18n="record">Best score</dt><dd id="runner-score-record"></dd></div>
         </dl>
         <div class="runner-actions">
           <button id="runner-play" type="button" autofocus>Start running</button>
@@ -171,7 +173,8 @@
       <section id="runner-hud" aria-label="Run status" data-i18n-aria-label="runnerStatus" hidden>
         <dl class="runner-stats">
           <div><dt data-i18n="runnerDistance">Distance</dt><dd id="runner-distance"></dd></div>
-          <div><dt data-i18n="runnerBest">Best distance</dt><dd id="runner-best"></dd></div>
+          <div><dt data-i18n="score">Score</dt><dd id="runner-score"></dd></div>
+          <div><dt data-i18n="runnerCombo">Combo</dt><dd id="runner-combo"></dd></div>
         </dl>
         <button id="runner-pause" type="button" class="icon-button" aria-label="Pause" data-i18n-aria-label="pause" data-icon="pause"></button>
         <p id="runner-warning" role="status" hidden></p>
@@ -181,7 +184,10 @@
           <button id="runner-left" type="button" aria-label="Left" data-i18n-aria-label="left">←</button>
           <button id="runner-right" type="button" aria-label="Right" data-i18n-aria-label="right">→</button>
         </div>
-        <button id="runner-jump" type="button" data-i18n="runnerJump">Jump</button>
+        <div>
+          <button id="runner-duck" type="button" data-i18n="runnerDuck">Duck</button>
+          <button id="runner-jump" type="button" data-i18n="runnerJump">Jump</button>
+        </div>
       </div>
       <section id="adventure-menu" role="dialog" aria-modal="true" aria-labelledby="adventure-title" hidden>
         <div class="adventure-card">

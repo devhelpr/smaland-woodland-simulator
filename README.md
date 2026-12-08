@@ -37,7 +37,12 @@ Kies **Speel het avontuur** voor *Het laatste dwaallicht*. Boswachter Liv is ver
 
 ## Bosrun
 
-Kies **Bosrun** om over een eindeloos bospad te rennen. Wissel van baan met **A / D** of **← / →** en spring over stammen met de **spatiebalk**. Op een aanraakscherm gebruik je de knoppen in beeld. Elanden en vossen stormen van voren op je af. Herten en wilde zwijnen vallen aan vanaf de berm. Let op de waarschuwing en wijk uit naar een andere baan. Je kunt ook over een vos heen springen. Het tempo stijgt onderweg en een botsing beëindigt de run. Gebruik **Esc** of de pauzeknop om te pauzeren. Je beste afstand wordt lokaal opgeslagen.
+Kies **Bosrun** om over een eindeloos bospad te rennen. Wissel van baan met **A / D** of **← / →**, spring met de **spatiebalk** en duik met **S** of **↓**. Op een aanraakscherm gebruik je de knoppen in beeld. Gebruik **Esc** of de pauzeknop om te pauzeren.
+
+- Volg het barnsteenspoor om punten te verdienen. Elke drie opeenvolgende stukken verhogen de scorefactor tot maximaal ×5. Als je een stuk mist, begint je reeks opnieuw.
+- Elanden en vossen stormen van voren op je af. Herten en wilde zwijnen vallen aan vanaf de berm. Je kunt ook over een vos heen springen.
+- In het stormhout blokkeren lage stammen, boomstammen en rotsblokken meerdere banen tegelijk. Kies onder welke stam je door wilt duiken of over welke je wilt springen. Het tempo stijgt onderweg en één botsing beëindigt de run.
+- Je beste afstand en hoogste score worden lokaal opgeslagen.
 
 ## Asseteditor
 

@@ -581,7 +581,15 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   border-radius: 9px;
   background: var(--run-surface);
 }
-#runner-menu .runner-stats { margin-top: 20px; background: #192219; }
+#runner-menu .runner-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin-top: 20px;
+  background: #192219;
+}
+#runner-score, #runner-final-score { color: #ffe0aa; }
+#runner-combo.scoring { color: #ffce75; }
 .runner-stats dt { font-size: 12px; color: var(--run-accent); }
 .runner-stats dd { margin: 3px 0 0; font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .runner-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
@@ -630,9 +638,15 @@ dialog p { color: #cbd0c2; line-height: 1.45; margin-bottom: 0; }
   align-items: end;
   pointer-events: none;
 }
-#runner-controls > div { display: flex; gap: 8px; }
+#runner-controls > div { display: flex; gap: 7px; }
 #runner-controls button { min-width: 56px; min-height: 53px; pointer-events: auto; touch-action: manipulation; }
 #runner-left, #runner-right { font-size: 21px; }
+@media (max-width: 420px) {
+  #runner-hud { inset-inline: 12px; }
+  #runner-hud .runner-stats { gap: 14px; padding-inline: 10px; }
+  #runner-controls { inset-inline: 12px; }
+  #runner-controls button { min-width: 46px; }
+}
 @media (any-pointer: coarse) {
   #runner-controls { display: flex; }
 }

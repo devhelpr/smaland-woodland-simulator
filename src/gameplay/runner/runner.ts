@@ -2,27 +2,32 @@ import * as THREE from 'three';
 import { element } from '../../ui/dom';
 import { onLanguageChange, t, type MessageKey } from '../../ui/i18n';
 import type { AnimalModelFactory } from './runner-animal-models';
-import { makeRunnerTrail, type RunnerCollision } from './runner-trail';
+import { makeRunnerTrail, type RunnerCollision, type TrackWarning } from './runner-trail';
+import { runnerSpeed } from './runner-course';
 import { laneOffset, trailHeight, trailX } from './runner-trail-shape';
 import { animalNames, type WildlifeWarning } from './runner-wildlife';
 
 type Phase = 'off' | 'ready' | 'running' | 'paused' | 'crashed';
-const recordKey = 'smaland.runner.bestDistance';
+const distanceRecordKey = 'smaland.runner.bestDistance';
+const scoreRecordKey = 'smaland.runner.bestScore';
+const slideTime = .76;
 const menuCopy = {
   ready: ['runnerTitle', 'runnerStart'],
   paused: ['runnerPaused', 'runnerResume'],
   crashed: ['runnerCrashed', 'runnerRetry'],
 } satisfies Record<'ready' | 'paused' | 'crashed', [MessageKey, MessageKey]>;
 const crashReasons = {
-  log: 'runnerHitLog', boulder: 'runnerHitBoulder',
+  log: 'runnerHitLog', boulder: 'runnerHitBoulder', branch: 'runnerHitBranch',
   moose: 'runnerHitMoose', deer: 'runnerHitDeer', fox: 'runnerHitFox', boar: 'runnerHitBoar',
 } satisfies Record<RunnerCollision, MessageKey>;
-const keys = new Map([
-  ['ArrowLeft', -1], ['KeyA', -1], ['ArrowRight', 1], ['KeyD', 1],
-  ['Space', 0], ['ArrowUp', 0], ['KeyW', 0],
+type Action = 'left' | 'right' | 'jump' | 'duck';
+const keys = new Map<string, Action>([
+  ['ArrowLeft', 'left'], ['KeyA', 'left'], ['ArrowRight', 'right'], ['KeyD', 'right'],
+  ['Space', 'jump'], ['ArrowUp', 'jump'], ['KeyW', 'jump'],
+  ['ArrowDown', 'duck'], ['KeyS', 'duck'],
 ]);
 
-function loadRecord() {
+function loadRecord(recordKey: string) {
   try {
     const value = Number(localStorage.getItem(recordKey));
     if (Number.isSafeInteger(value) && value >= 0) return value;
@@ -42,7 +47,10 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
   const hud = element('runner-hud');
   const controls = element('runner-controls');
   const distanceLabel = element('runner-distance');
-  const bestLabel = element('runner-best');
+  const scoreLabel = element('runner-score');
+  const comboLabel = element('runner-combo');
+  const finalScore = element('runner-final-score');
+  const scoreRecordLabel = element('runner-score-record');
   const finalDistance = element('runner-final-distance');
   const finalBest = element('runner-final-best');
   const pauseButton = element('runner-pause');
@@ -53,50 +61,78 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
   let trail: ReturnType<typeof makeRunnerTrail> | undefined;
   let view: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | undefined;
   let phase: Phase = 'off';
-  let record = loadRecord();
+  let distanceRecord = loadRecord(distanceRecordKey);
+  let scoreRecord = loadRecord(scoreRecordKey);
   let ready = false;
   let distance = 0, lane = 0, offset = 0, jump = 0, jumpVelocity = 0;
-  let shownMeters = -1;
+  let slideLeft = 0, crouch = 0;
+  let amberScore = 0, streak = 0;
+  let shownMeters = -1, shownScore = -1, shownMultiplier = -1;
   let crashCause: MessageKey | undefined;
-  let warning: WildlifeWarning | undefined;
+  let warning: WildlifeWarning | TrackWarning | undefined;
 
-  function showWarning(next: WildlifeWarning | undefined, refresh = false) {
+  function showWarning(next: WildlifeWarning | TrackWarning | undefined, refresh = false) {
     if (warning === next && !refresh) return;
     warning = next;
     warningLabel.hidden = !warning;
-    warningLabel.textContent = warning ? t(warning.direction, { animal: t(animalNames[warning.kind]) }) : '';
+    warningLabel.textContent = typeof warning === 'string' ? t(warning)
+      : warning ? t(warning.direction, { animal: t(animalNames[warning.kind]) }) : '';
   }
 
   function meters(value: number) {
     return t('runnerMeters', { distance: Math.floor(value).toLocaleString(document.documentElement.lang) });
   }
 
-  function showDistance() {
-    const current = Math.floor(distance);
-    if (shownMeters === current) return;
-    shownMeters = current;
-    distanceLabel.textContent = meters(current);
+  function score() {
+    return Math.floor(distance) + amberScore;
   }
 
-  function saveRecord() {
-    const current = Math.floor(distance);
-    if (current <= record) return;
-    record = current;
-    try { localStorage.setItem(recordKey, String(record)); } catch { /* Keep the record for this session. */ }
+  function multiplier() {
+    return 1 + Math.min(4, Math.floor(streak / 3));
+  }
+
+  function formatScore(value: number) {
+    return value.toLocaleString(document.documentElement.lang);
+  }
+
+  function showStats(force = false) {
+    const currentMeters = Math.floor(distance);
+    const currentScore = score();
+    const currentMultiplier = multiplier();
+    if (force || shownMeters !== currentMeters) distanceLabel.textContent = meters(currentMeters);
+    if (force || shownScore !== currentScore) scoreLabel.textContent = formatScore(currentScore);
+    if (force || shownMultiplier !== currentMultiplier) {
+      comboLabel.textContent = `×${currentMultiplier}`;
+      comboLabel.classList.toggle('scoring', currentMultiplier > 1);
+    }
+    shownMeters = currentMeters;
+    shownScore = currentScore;
+    shownMultiplier = currentMultiplier;
+  }
+
+  function saveRecord(key: string, previous: number, current: number) {
+    if (current <= previous) return previous;
+    try { localStorage.setItem(key, String(current)); } catch { /* Keep the record for this session. */ }
+    return current;
+  }
+
+  function saveRecords() {
+    distanceRecord = saveRecord(distanceRecordKey, distanceRecord, Math.floor(distance));
+    scoreRecord = saveRecord(scoreRecordKey, scoreRecord, score());
   }
 
   function moveCamera() {
     const x = trailX(distance) + offset;
-    const eye = 1.69 + jump + (reducedMotion.matches ? 0 : .028 * Math.sin(distance * 5));
+    const eye = 1.69 + jump - .97 * crouch + (reducedMotion.matches ? 0 : .028 * Math.sin(distance * 5));
     camera.position.set(x, trailHeight(distance, offset) + eye, 0);
     camera.rotation.set(-.095, Math.atan2(trailX(distance) - trailX(distance + 7), 7), 0);
   }
 
   function reset() {
-    distance = lane = offset = jump = jumpVelocity = 0;
+    distance = lane = offset = jump = jumpVelocity = slideLeft = crouch = amberScore = streak = 0;
     crashCause = undefined;
     showWarning(undefined);
-    trail?.update(distance);
+    trail?.reset(!reducedMotion.matches);
     moveCamera();
   }
 
@@ -112,10 +148,12 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     crashLabel.textContent = crashCause ? t(crashCause) : '';
     showWarning(warning, true);
     element('runner-final-distance-stat').hidden = phase === 'ready';
+    element('runner-final-score-stat').hidden = phase === 'ready';
     finalDistance.textContent = meters(distance);
-    bestLabel.textContent = finalBest.textContent = meters(record);
-    shownMeters = -1;
-    showDistance();
+    finalBest.textContent = meters(distanceRecord);
+    finalScore.textContent = formatScore(score());
+    scoreRecordLabel.textContent = formatScore(scoreRecord);
+    showStats(true);
   }
 
   function showMenu(next: 'ready' | 'paused' | 'crashed') {
@@ -155,7 +193,7 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
 
   function pause() {
     if (phase !== 'running') return;
-    saveRecord();
+    saveRecords();
     showMenu('paused');
   }
 
@@ -167,13 +205,15 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     onExit();
   }
 
-  function act(direction: number) {
+  function act(action: Action) {
     if (phase !== 'running') return;
-    if (direction) {
-      lane = THREE.MathUtils.clamp(lane + direction, -1, 1);
-    } else if (jump === 0 && jumpVelocity === 0) {
-      jumpVelocity = 5.65;
+    if (action === 'left' || action === 'right') {
+      lane = THREE.MathUtils.clamp(lane + (action === 'left' ? -1 : 1), -1, 1);
+      return;
     }
+    if (jump !== 0 || jumpVelocity !== 0 || slideLeft > 0) return;
+    if (action === 'duck') slideLeft = slideTime;
+    else if (crouch < .15) jumpVelocity = 5.65;
   }
 
   function update(delta: number) {
@@ -182,25 +222,32 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     const steps = Math.max(1, Math.ceil(delta / .015));
     const step = delta / steps;
     for (let i = 0; i < steps; i++) {
-      const speed = Math.min(14, 6.8 + distance * .019);
-      distance += speed * step;
+      distance += runnerSpeed(distance) * step;
+      slideLeft = Math.max(0, slideLeft - step);
+      crouch += THREE.MathUtils.clamp((slideLeft > 0 ? 1 : 0) - crouch, -step * 8, step * 14);
       offset += THREE.MathUtils.clamp(laneOffset(lane) - offset, -9 * step, 9 * step);
       if (jump > 0 || jumpVelocity > 0) {
         jump = Math.max(0, jump + jumpVelocity * step);
         jumpVelocity = jump > 0 ? jumpVelocity - 16.5 * step : 0;
       }
-      const collision = trail.collision(distance, trailX(distance) + offset, jump);
+      const x = trailX(distance) + offset;
+      const collision = trail.collision(distance, x, jump, 1.77 + jump - crouch * .97);
       if (collision) {
         crashCause = crashReasons[collision];
-        saveRecord();
+        saveRecords();
         showMenu('crashed');
         break;
       }
+      const pickup = trail.amberAt(distance, x, .66 + jump - crouch * .21);
+      if (pickup === 'collected') {
+        streak++;
+        amberScore += 25 * multiplier();
+      } else if (pickup === 'missed') streak = 0;
     }
-    trail.update(distance);
-    showWarning(trail.warning(distance));
+    trail.update(distance, !reducedMotion.matches);
+    showWarning(trail.trackWarning(distance) ?? trail.warning(distance));
     moveCamera();
-    showDistance();
+    showStats();
   }
 
   onLanguageChange(refreshCopy);
@@ -225,14 +272,14 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
     }
     // Let keyboard activation reach a focussed HUD button.
     if (event.target instanceof HTMLButtonElement && event.code === 'Space') return;
-    const direction = keys.get(event.code);
-    if (direction === undefined) return;
+    const action = keys.get(event.code);
+    if (!action) return;
     event.preventDefault();
-    if (!event.repeat) act(direction);
+    if (!event.repeat) act(action);
   });
-  element('runner-left').addEventListener('click', () => act(-1));
-  element('runner-right').addEventListener('click', () => act(1));
-  element('runner-jump').addEventListener('click', () => act(0));
+  for (const action of ['left', 'right', 'jump', 'duck'] as const) {
+    element(`runner-${action}`).addEventListener('click', () => act(action));
+  }
 
   return {
     enter, pause, update,
