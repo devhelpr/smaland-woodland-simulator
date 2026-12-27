@@ -41,7 +41,7 @@ export const nightSkyGLSL = /* glsl */ `
     float distanceToMoon = length(moon);
     float edge = clamp(fwidth(distanceToMoon) * .65, .006, .22);
     float disk = (1.0 - smoothstep(1.0-edge, 1.0+edge, distanceToMoon)) * step(.99, alignment);
-    if (disk > 0.0) {
+    if (disk > 0.0 && !capture) {
       // Vary the albedo of the maria and highlands without darkening the lunar limb.
       float detail = surfaceNoise(moon * 6.5 + 2.7) * .66 + surfaceNoise(moon * 18.0) * .34;
       float maria = max(exp(-5.0 * dot(moon + vec2(.37,-.22), moon + vec2(.37,-.22))),

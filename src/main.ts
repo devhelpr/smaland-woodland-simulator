@@ -58,7 +58,7 @@ async function startSimulator() {
     view.advanceTime(delta);
     session.update(delta, elapsed);
     const runner = session.runnerView;
-    if (runner) view.renderRunner(runner);
+    if (runner) view.renderRunner(runner, delta);
     else view.render(delta, session.player, settings, session.inAdventure, assets.preview.visible ? assets.preview.render : undefined);
   }
 

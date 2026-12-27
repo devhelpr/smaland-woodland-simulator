@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addMicroSurface, roughnessFromColor } from '../../rendering/surface-maps';
 import { randomFrom, type SurfaceMaps } from '../../world/terrain';
 
 export type AdventureSurfaces = {
@@ -6,6 +7,7 @@ export type AdventureSurfaces = {
   moss: SurfaceMaps;
   bark: THREE.Texture;
   barkNormal: THREE.Texture;
+  barkRough: THREE.Texture;
   featherMoss: THREE.Texture;
 };
 
@@ -22,7 +24,7 @@ function paintedTexture(paint: (context: CanvasRenderingContext2D, random: () =>
 }
 
 export function makeAdventureMaterials(surfaces: AdventureSurfaces) {
-  const { rock, moss, bark, barkNormal, featherMoss } = surfaces;
+  const { rock, moss, bark, barkNormal, barkRough, featherMoss } = surfaces;
   const stone = new THREE.MeshStandardMaterial({
     map: rock.color, normalMap: rock.normal, roughnessMap: rock.roughness, roughness: .98,
     color: '#a5a3a0', normalScale: new THREE.Vector2(.85, .85),
@@ -32,11 +34,11 @@ export function makeAdventureMaterials(surfaces: AdventureSurfaces) {
     color: '#bdc99a', normalScale: new THREE.Vector2(.9, .9),
   });
   const wood = new THREE.MeshStandardMaterial({
-    map: bark, normalMap: barkNormal, color: '#a49b91', roughness: .95,
+    map: bark, normalMap: barkNormal, roughnessMap: barkRough, color: '#a49b91', roughness: 1,
     normalScale: new THREE.Vector2(1.15, 1.15),
   });
   const splitWood = new THREE.MeshStandardMaterial({
-    map: bark, normalMap: barkNormal, color: '#c9a47e', roughness: .9,
+    map: bark, normalMap: barkNormal, roughnessMap: barkRough, color: '#c9a47e', roughness: .95,
   });
 
   const patina = paintedTexture((ctx, random) => {
@@ -66,12 +68,14 @@ export function makeAdventureMaterials(surfaces: AdventureSurfaces) {
       ctx.fillRect(x - 256, y, width, height);
     }
   });
+  const patinaRough = roughnessFromColor(patina, .5, 1);
   const brass = new THREE.MeshStandardMaterial({
-    map: patina, bumpMap: patina, bumpScale: .01, metalness: .36, roughness: .46,
+    map: patina, bumpMap: patina, bumpScale: .01, roughnessMap: patinaRough, metalness: .72, roughness: .62,
   });
   const trim = new THREE.MeshStandardMaterial({
-    map: patina, color: '#ffe1a3', metalness: .32, roughness: .36,
+    map: patina, roughnessMap: patinaRough, color: '#ffe1a3', metalness: .78, roughness: .5,
   });
+  addMicroSurface(trim, 'pores', 5, .25);
   const smoke = paintedTexture((ctx, random) => {
     const color = ctx.createLinearGradient(0, 0, 0, 256);
     color.addColorStop(0, '#c9e9eb');
@@ -87,8 +91,9 @@ export function makeAdventureMaterials(surfaces: AdventureSurfaces) {
   });
   const glass = new THREE.MeshStandardMaterial({
     map: smoke, color: '#b7cfba', transparent: true, opacity: .35, depthWrite: false,
-    roughness: .21, metalness: .12, side: THREE.DoubleSide,
+    roughness: .14, metalness: 0, side: THREE.DoubleSide,
   });
+  addMicroSurface(glass, 'pores', 2, .12);
 
   const striations = paintedTexture((ctx, random) => {
     const color = ctx.createLinearGradient(0, 0, 0, 256);
@@ -116,10 +121,11 @@ export function makeAdventureMaterials(surfaces: AdventureSurfaces) {
     }
   });
 
+  const striationsRough = roughnessFromColor(striations, .55, 1);
   function mineral(color: string, intensity: number) {
     return new THREE.MeshStandardMaterial({
       color, map: striations, emissive: color, emissiveMap: striations, emissiveIntensity: intensity,
-      bumpMap: striations, bumpScale: .005, roughness: .29, metalness: .14, vertexColors: true,
+      bumpMap: striations, bumpScale: .005, roughnessMap: striationsRough, roughness: .38, metalness: .14, vertexColors: true,
     });
   }
   const liveLight = mineral('#ffb744', 1.65);

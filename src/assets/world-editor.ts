@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { makeForestView } from '../rendering/forest-view';
+import { sunStrength, type makeForestView } from '../rendering/forest-view';
 import { makeLake } from '../rendering/lake';
 import { element } from '../ui/dom';
 import { makeAssetEditor } from './asset-editor';
@@ -7,17 +7,17 @@ import { makeAssetPreview } from './asset-preview';
 import type { AssetSettings } from './settings';
 
 type EditorView = Pick<Awaited<ReturnType<typeof makeForestView>>,
-  'renderer' | 'skydome' | 'sun' | 'sunDirection' | 'world' | 'invalidateAssets'>;
+  'skydome' | 'sun' | 'sunDirection' | 'world' | 'invalidateAssets'>;
 
 export function makeWorldEditor(app: HTMLElement, view: EditorView,
   isNight: () => boolean, beforeIsolating: () => void) {
-  const { renderer, skydome, sun, sunDirection, world } = view;
+  const { skydome, sun, sunDirection, world } = view;
   const { uniforms, forest, forestFloor, water, ground, structures } = world;
   const groundSample = new THREE.Mesh(new THREE.BoxGeometry(4, .42, 4), ground.material);
   groundSample.position.set(16, 0, 11);
   let lakeSample: ReturnType<typeof makeLake> | undefined;
   let previewDraft: AssetSettings | undefined;
-  const assetPreview = makeAssetPreview(app, renderer, (id, foliage) => {
+  const assetPreview = makeAssetPreview(app, (id, foliage) => {
     if (id === 'sky') return skydome.dome.clone();
     if (id === 'soil') return groundSample;
     if (id === 'lake') {
@@ -26,7 +26,7 @@ export function makeWorldEditor(app: HTMLElement, view: EditorView,
         lakeSample.resize(512, 1);
       }
       lakeSample.setAssets(assetEditor.values);
-      lakeSample.setLight(sun.intensity / 3.7, isNight());
+      lakeSample.setLight(sun.intensity / sunStrength, isNight());
       const sample = new THREE.Group();
       sample.add(lakeSample.surface, skydome.dome.clone());
       return sample;

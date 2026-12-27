@@ -1,33 +1,48 @@
 import * as THREE from 'three';
 import type { LoadingProgress } from '../ui/shell';
 import { createWorld } from '../world/create-world';
+import { lake } from '../world/terrain';
 import { auroraDefaults } from './aurora';
-import { makeBloom } from './bloom';
 import { makeColorGrade } from './color-grade';
+import { makeEnvironment } from './environment';
 import { moonDirection } from './night-sky';
+import { makePipeline } from './pipeline';
 import { makeSky } from './sky';
 import { makeSnow } from './snow';
 import { weather, type EnvironmentSettings, type Quality, type Setting, type SkyMode, type WeatherPreset } from './weather';
 
+/** Full direct sunlight. The remaining light arrives through the environment map. */
+export const sunStrength = 4.3;
 type Position = { x: number; z: number };
+export type RunnerView = {
+  scene: THREE.Scene; camera: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; readonly travel: number;
+};
 
 export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement,
   progress: LoadingProgress, waitForPaint: () => Promise<void>) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.22;
+  const exposure = 1.22;
+  renderer.toneMappingExposure = exposure;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const colorGrade = makeColorGrade(renderer);
-  const bloom = makeBloom(renderer);
+  const pipeline = makePipeline(renderer, colorGrade);
 
   const scene = new THREE.Scene();
   const fog = new THREE.FogExp2('#aab5a5', .022);
   scene.fog = fog;
   const sunDirection = new THREE.Vector3();
-  const skydome = makeSky(sunDirection);
+  const skydome = makeSky(renderer, sunDirection);
+  const environment = makeEnvironment(renderer, skydome.dome, skydome.setCapture);
+  const runnerEnvironment = environment.backdrop({ zenith: '#b9cbd6', horizon: '#93a08c', ground: '#35311f' });
+  const studioEnvironment = environment.backdrop({ zenith: '#aeb8c4', horizon: '#8b8d88', ground: '#4b4740', softbox: 1.6 });
+  const hazeGlow = new THREE.Color(), shaftLight = new THREE.Color();
+  // Mist gathers above the water and in low ground.
+  const hazeShape = new THREE.Vector2(lake.level, .055);
+  const runnerGlow = new THREE.Color('#ffdf9f').multiplyScalar(.08), runnerShafts = new THREE.Color('#ffe2ab').multiplyScalar(.045);
   const ambientLight = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
   const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
   sun.castShadow = true;
@@ -50,7 +65,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   const world = await createWorld(sunDirection, sun.color, progress, waitForPaint);
   const { uniforms, forest, forestFloor, terrain, structures, water } = world;
   const snow = makeSnow();
-  scene.add(terrain.group, forest.group, forestFloor.group, water.surface, structures.group, snow.flakes, camera);
+  scene.add(terrain.group, forest.group, forestFloor.group, water.surface, structures.group, camera);
 
   let detailDistance = 39;
   let reflectionSize = 960;
@@ -65,7 +80,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     camera.fov = w < 650 ? 73 : 64;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
-    bloom.resize();
+    pipeline.resize();
     water.resize(reflectionSize, Math.max(.1, camera.aspect));
   }
 
@@ -86,6 +101,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   }
 
   function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], skyMode: SkyMode) {
+    environment.invalidate();
     const nightMode = skyMode !== 'day';
     const aurora = skyMode === 'aurora';
     skydome.setMode(skyMode);
@@ -96,7 +112,11 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       sun.intensity = 0;
       ambientLight.color.set(aurora ? '#94c6ca' : '#a0b6d6');
       ambientLight.groundColor.set('#555868');
-      ambientLight.intensity = .36;
+      // The sky supplies part of the fill as image-based light. Starlight alone is too dim to walk by.
+      ambientLight.intensity = .37;
+      scene.environmentIntensity = aurora ? 2 : 1.6;
+      hazeGlow.set('#9fb8e8').multiplyScalar(.012);
+      shaftLight.set('#a9c0ee').multiplyScalar(.012);
       fog.color.set('#101a2b');
       fog.density = .003 + atmosphere.fog * .00012;
       water.setLight(0, true);
@@ -116,9 +136,16 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     const sunlight = skydome.solarRadiance;
     const peak = Math.max(sunlight.r, sunlight.g, sunlight.b);
     sun.color.copy(sunlight).multiplyScalar(1 / Math.max(peak, .001));
-    sun.intensity = 3.7 * light * peak;
+    sun.intensity = sunStrength * light * peak;
     water.setLight(light * peak);
-    ambientLight.intensity = mood.ambient * (.56 + .44 * THREE.MathUtils.smoothstep(atmosphere.sun, 0, 27));
+    const fill = mood.ambient * (.56 + .44 * THREE.MathUtils.smoothstep(atmosphere.sun, 0, 27));
+    // Keep a small hemisphere term for light that bounces between the trees.
+    ambientLight.intensity = fill * THREE.MathUtils.lerp(.46, .22, THREE.MathUtils.smoothstep(atmosphere.sun, 6, 29));
+    // A low sun leaves most of the sky dim, so expose the environment for the shaded forest floor.
+    scene.environmentIntensity = fill * THREE.MathUtils.lerp(2.1, .78, THREE.MathUtils.smoothstep(atmosphere.sun, 6, 29));
+    const mistiness = atmosphere.fog / 100;
+    hazeGlow.copy(sun.color).multiplyScalar(light * peak * (.08 + .18 * mistiness));
+    shaftLight.copy(sun.color).multiplyScalar(light * peak * (.03 + .17 * mistiness));
   }
 
   function applyEnvironment(settings: EnvironmentSettings, player: Position, inAdventure: boolean, changed?: Setting) {
@@ -126,6 +153,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     if (!changed || changed in auroraDefaults) {
       skydome.setAurora(config);
       if (changed) {
+        environment.invalidate();
         water.invalidateReflection();
         return;
       }
@@ -148,9 +176,11 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   }
 
   function applyQuality(quality: Quality, settings: EnvironmentSettings, player: Position, inAdventure: boolean) {
-    const ratio = { low: .82, balanced: 1.16, high: 1.65 }[quality];
+    // Temporal accumulation adds sub-pixel detail, so the upper levels need fewer shaded pixels than MSAA did.
+    const ratio = { low: .82, balanced: 1.04, high: 1.44 }[quality];
     renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
-    bloom.setQuality(quality);
+    pipeline.setQuality(quality);
+    skydome.setQuality(quality);
     renderer.shadowMap.enabled = quality !== 'low';
     const shadowSize = quality === 'high' ? 3072 : 2048;
     for (const { shadow } of [sun, moon]) {
@@ -181,11 +211,19 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     water.invalidateReflection();
   }
 
-  function render(delta: number, player: Position, settings: EnvironmentSettings, inAdventure: boolean, preview?: () => void) {
-    skydome.update(uniforms.wind.value, delta);
+  function render(delta: number, player: Position, settings: EnvironmentSettings, inAdventure: boolean,
+    preview?: (draw: (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void) => void) {
+    if (skydome.update(uniforms.wind.value, delta)) {
+      environment.invalidate();
+      water.invalidateReflection();
+    }
+    renderer.toneMappingExposure = exposure;
     if (preview) {
-      preview();
-      colorGrade.apply();
+      preview((previewScene, previewCamera) => {
+        previewScene.environment = studioEnvironment;
+        previewScene.environmentIntensity = .8;
+        pipeline.render({ scene: previewScene, camera: previewCamera, delta, time: uniforms.time.value });
+      });
       return;
     }
     if (Math.hypot(previousTerrainX-player.x,previousTerrainZ-player.z) > 10) {
@@ -200,19 +238,29 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     }
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow(player, settings, inAdventure);
     snow.update(uniforms.snow.value > 0, camera, delta, uniforms.wind.value);
-    bloom.render(scene, camera, settings.nightMode);
-    colorGrade.apply();
+    scene.environment = environment.update(delta);
+    // Sunlit snow reflects several times more light than the forest floor. Expose for it, or its relief clips to white.
+    if (sun.visible) {
+      renderer.toneMappingExposure /= 1 + 1.25 * uniforms.snow.value * sun.intensity / sunStrength * Math.max(sunDirection.y, 0);
+    }
+    pipeline.render({
+      scene, camera, delta, light: settings.nightMode ? moon : sun, glow: hazeGlow, shafts: shaftLight,
+      night: settings.nightMode, time: uniforms.time.value, waterLevel: lake.level, hazeShape, overlay: snow.layer,
+      prepare: () => water.prepareReflection(renderer, scene, camera),
+    });
   }
 
-  function renderRunner({ scene, camera: runnerCamera }: { scene: THREE.Scene; camera: THREE.PerspectiveCamera }) {
+  function renderRunner({ scene, camera: runnerCamera, sun: light, travel }: RunnerView, delta: number) {
     if (runnerCamera.aspect !== camera.aspect || runnerCamera.fov !== camera.fov) {
       runnerCamera.aspect = camera.aspect;
       runnerCamera.fov = camera.fov;
       runnerCamera.updateProjectionMatrix();
     }
     renderer.shadowMap.needsUpdate = true;
-    bloom.render(scene, runnerCamera, false);
-    colorGrade.apply();
+    renderer.toneMappingExposure = exposure;
+    scene.environment = runnerEnvironment;
+    scene.environmentIntensity = .62;
+    pipeline.render({ scene, camera: runnerCamera, delta, light, glow: runnerGlow, shafts: runnerShafts, travel });
   }
 
   return {

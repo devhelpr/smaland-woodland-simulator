@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addMicroSurface } from '../rendering/surface-maps';
 import type { AssetSettings } from '../assets/settings';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dock, towers } from './landmarks';
@@ -80,28 +81,23 @@ function addSnowMaterial(material: THREE.MeshStandardMaterial, snow: { value: nu
         float snowCover = 0.0;
         vec2 snowSlope = vec2(0.0);
         if (structureSnow > 0.0) {
-          vec2 crustUV = vSnowWorldXZ * 15.0;
-          vec2 grainUV = vSnowWorldXZ * 72.0;
-          float crustDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(crustUV)));
-          float grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(grainUV)));
+          vec3 crust = snowCrust(vSnowWorldXZ);
           if (vSnowProfile.x > 0.0 && vSnowUp > -.18) {
-            vec3 crust = snowRelief(crustUV);
-            vec3 grain = snowRelief(grainUV);
             float drift = surfaceNoise(vSnowWorldXZ * 2.2);
             vec2 seam = min(vSnowPlankUV, 1.0 - vSnowPlankUV);
             float edge = min(seam.x, seam.y);
-            float inset = smoothstep(.004, .09, edge + (crust.z - .5) * .028 * crustDetail);
+            float inset = smoothstep(.004, .09, edge + crust.z * .12);
             float deposition = vSnowProfile.x + .32 * (drift - .5) - .36 * (1.0 - inset);
             float top = smoothstep(.30, .67, deposition) * smoothstep(.42, .94, vSnowUp);
             // A thin, uneven lip remains visible below the top edge of exposed boards.
-            float lipDepth = mix(.008, .030, drift * .55 + crust.z * .45);
+            float lipDepth = mix(.008, .030, clamp(drift * .8 + .1 + crust.z * 2.0, 0.0, 1.0));
             float lip = (1.0 - smoothstep(.002, lipDepth, vSnowProfile.y))
               * smoothstep(.51, .90, vSnowProfile.x) * smoothstep(-.18, .0, vSnowUp)
               * (1.0 - smoothstep(.15, .55, vSnowUp));
             snowCover = structureSnow * max(top, lip);
-            vec3 powder = vec3(.79, .84, .90) * (.93 + .07 * drift + .055 * (crust.z - .5) * crustDetail);
+            vec3 powder = vec3(.79, .84, .90) * (.93 + .07 * drift + .25 * crust.z);
             diffuseColor.rgb = mix(diffuseColor.rgb, powder, snowCover);
-            snowSlope = crust.xy * .18 * crustDetail + grain.xy * .13 * grainDetail;
+            snowSlope = crust.xy;
           }
         }
       `)
@@ -120,15 +116,17 @@ function addSnowMaterial(material: THREE.MeshStandardMaterial, snow: { value: nu
   };
 }
 
-export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture, snow: { value: number }) {
+export function makeStructures(wood: THREE.Texture, woodNormal: THREE.Texture, woodRough: THREE.Texture, snow: { value: number }) {
   const group = new THREE.Group();
   const dockWood = new THREE.MeshStandardMaterial({
-    map: wood, normalMap: woodNormal, normalScale: new THREE.Vector2(.28, .28),
-    vertexColors: true, roughness: .91,
+    map: wood, normalMap: woodNormal, roughnessMap: woodRough, normalScale: new THREE.Vector2(.28, .28),
+    vertexColors: true, roughness: .95,
   });
-  const towerWood = new THREE.MeshStandardMaterial({ map: treatedTimber(), vertexColors: true, roughness: .91 });
-  const topWood = towerWood.clone();
-  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .91, metalness: .08 });
+  const towerWood = new THREE.MeshStandardMaterial({ map: treatedTimber(), vertexColors: true, roughness: .86 });
+  addMicroSurface(towerWood, 'fiber', 2.2, .7);
+  const topWood = addMicroSurface(towerWood.clone(), 'fiber', 2.2, .7);
+  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .74, metalness: .22 });
+  addMicroSurface(metal, 'pores', 4, .3);
   for (const material of [dockWood, towerWood, topWood, metal]) addSnowMaterial(material, snow);
   const brown = new THREE.Color('#c7bbae');
   const pale = new THREE.Color('#e0d9ca');

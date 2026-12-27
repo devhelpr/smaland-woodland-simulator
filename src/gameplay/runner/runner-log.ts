@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceNoiseGLSL } from '../../world/terrain';
 
-type LogSurfaces = { bark: THREE.Texture; barkNormal: THREE.Texture; featherMoss: THREE.Texture };
+type LogSurfaces = { bark: THREE.Texture; barkNormal: THREE.Texture; barkRough: THREE.Texture; featherMoss: THREE.Texture };
 type Section = {
   start: THREE.Vector3;
   end: THREE.Vector3;
@@ -102,7 +102,8 @@ function logGeometry({ halfWidth, halfDepth, height }: { halfWidth: number; half
 
 export function makeRunnerLog(surfaces: LogSurfaces, bounds: Parameters<typeof logGeometry>[0]) {
   const bark = new THREE.MeshStandardMaterial({
-    map: surfaces.bark, normalMap: surfaces.barkNormal, normalScale: new THREE.Vector2(.78, .78), roughness: .96,
+    map: surfaces.bark, normalMap: surfaces.barkNormal, roughnessMap: surfaces.barkRough,
+    normalScale: new THREE.Vector2(.78, .78), roughness: 1,
   });
   bark.onBeforeCompile = shader => {
     shader.uniforms.logMoss = { value: surfaces.featherMoss };

@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { markMoving } from '../../rendering/shader-library';
 import type { MessageKey } from '../../ui/i18n';
 import { randomFrom } from '../../world/terrain';
 import { makeFallbackAnimalModels } from './runner-animal-fallback';
@@ -64,6 +65,7 @@ export function makeWildlife(makeModel: AnimalModelFactory = makeFallbackAnimalM
       }
       const { root, pose: animate } = model;
       root.name = kind;
+      markMoving(root);
       function draw(distance: number, origin: number) {
         sample(distance);
         root.visible = pose.at > distance - 7 && pose.at < distance + 94 && (front || pose.offset * side > -3.8);

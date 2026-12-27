@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { markMoving } from '../../rendering/shader-library';
+import { addMicroSurface } from '../../rendering/surface-maps';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeAdventureMaterials, type AdventureSurfaces } from './adventure-materials';
 import { randomFrom } from '../../world/terrain';
@@ -125,11 +127,13 @@ function crystalGeometry(seed: number, height: number, width: number, sides = 7)
 }
 
 export function makeAdventureModels(surfaces: AdventureSurfaces) {
-  const group = new THREE.Group();
+  const group = markMoving(new THREE.Group());
   group.visible = false;
   const { stone, mossy, wood, splitWood, brass, trim, glass, mineral, liveLight, deadLight } = makeAdventureMaterials(surfaces);
-  const copperOxide = new THREE.MeshStandardMaterial({ map: brass.map, color: '#303b30', roughness: .9 });
-  const eyeSocket = new THREE.MeshStandardMaterial({ map: surfaces.bark, color: '#271c20', roughness: .99 });
+  const copperOxide = new THREE.MeshStandardMaterial({ map: brass.map, color: '#303b30', roughness: .82, metalness: .3 });
+  addMicroSurface(copperOxide, 'pores', 5, .5);
+  const eyeSocket = new THREE.MeshStandardMaterial({ map: surfaces.bark, color: '#271c20', roughness: .96 });
+  addMicroSurface(eyeSocket, 'pores', 5, .5);
   const calmEyes = mineral('#c4a4ec', 1.65);
   const attackEyes = mineral('#ff6656', 2.3);
   const stunnedEyes = mineral('#ffe6a4', 2.3);

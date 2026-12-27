@@ -3,6 +3,7 @@ import type { AssetSettings } from '../assets/settings';
 import type { Habitat } from '../vegetation/habitat';
 import { createNoise2D } from 'simplex-noise';
 import { dock } from './landmarks';
+import { packRoughness } from '../rendering/surface-maps';
 
 export const WORLD_SIZE = 456;
 export const CORE_SIZE = 144;
@@ -243,22 +244,58 @@ float surfaceNoise(vec2 p) {
 `;
 
 export const snowReliefGLSL = `
-// Return a height sample and its gradient in texture space.
+// Rotate each layer differently, so no lattice lines up with the world axes or another layer.
+const mat2 snowCrustAxes = mat2(.788, .616, -.616, .788);
+const mat2 snowGrainAxes = mat2(.391, .920, -.920, .391);
+vec2 snowGradient(vec2 cell) {
+  float angle = 6.2831853 * hashSurface(cell);
+  return vec2(cos(angle), sin(angle));
+}
+// Fade a layer out before its cells shrink to the size of a pixel.
+float snowDetail(vec2 p) {
+  return 1.0 - smoothstep(.22, .72, length(fwidth(p)));
+}
+// Return the gradient in texture space and a height sample. Gradient noise keeps cell outlines out of the lighting.
 vec3 snowRelief(vec2 p) {
   vec2 i = floor(p), f = fract(p);
-  vec2 blend = f * f * (3.0 - 2.0 * f);
-  float a = hashSurface(i);
-  float b = hashSurface(i + vec2(1.0, 0.0));
-  float c = hashSurface(i + vec2(0.0, 1.0));
-  float d = hashSurface(i + 1.0);
-  vec2 slope = 6.0 * f * (1.0 - f) * vec2(mix(b-a, d-c, blend.y), mix(c-a, d-b, blend.x));
-  return vec3(slope, mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y));
+  vec2 blend = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 change = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  vec2 ga = snowGradient(i), gb = snowGradient(i + vec2(1.0, 0.0));
+  vec2 gc = snowGradient(i + vec2(0.0, 1.0)), gd = snowGradient(i + 1.0);
+  float a = dot(ga, f), b = dot(gb, f - vec2(1.0, 0.0));
+  float c = dot(gc, f - vec2(0.0, 1.0)), d = dot(gd, f - 1.0);
+  float twist = a - b - c + d;
+  vec2 slope = mix(mix(ga, gb, blend.x), mix(gc, gd, blend.x), blend.y)
+    + change * (blend.yx * twist + vec2(b, c) - a);
+  return vec3(slope * .5, .5 + .75 * mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y));
+}
+// Sum layers from hand-sized dents down to grains. One dominant size reads as a repeating pattern.
+// Each layer fades out before it reaches pixel size. Returns the slope in p and a height sample.
+vec3 snowCrust(vec2 p) {
+  mat2 axes = snowCrustAxes * 2.7;
+  // Wind packs some areas smooth and leaves others rough.
+  float roughness = mix(.25, 1.0, smoothstep(.32, .68, surfaceNoise(snowGrainAxes * p * 1.3 + 4.7)));
+  float strength = .085;
+  vec3 total = vec3(0.0);
+  for (int i = 0; i < 5; i++) {
+    vec2 uv = axes * p + float(i) * 7.3;
+    float detail = snowDetail(uv);
+    if (detail > 0.0) {
+      vec3 layer = snowRelief(uv);
+      total += vec3(layer.xy * axes / length(axes[0]), (layer.z - .5) * .8) * strength * detail;
+    }
+    axes = snowCrustAxes * axes * 2.17;
+    strength *= .80;
+  }
+  return total * roughness;
 }
 `;
 
 export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, moss: SurfaceMaps,
   featherMoss: THREE.Texture, granite: SurfaceMaps, gravel: SurfaceMaps, habitat: Habitat) {
-  const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: floor.roughness });
+  // Red: soil, green: moss, blue: granite. Packing leaves a texture unit for the environment map.
+  const roughness = packRoughness(floor.roughness, moss.roughness, granite.roughness);
+  const material = new THREE.MeshStandardMaterial({ roughness: .97, normalMap: floor.normal, roughnessMap: roughness });
   const appearance = {
     mossScale: { value: 1 }, mossTint: { value: new THREE.Color() }, soilTint: { value: new THREE.Color() },
   };
@@ -268,8 +305,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
       habitatMap: { value: habitat.texture }, habitatUV: { value: habitat.uv },
       mossCover: settings.moss, autumnAmount: settings.autumn, snowAmount: settings.snow,
       floorTex: { value: floor.color }, mossTex: { value: moss.color }, stoneTex: { value: granite.color },
-      stoneNormalTex: { value: granite.normal }, stoneRoughTex: { value: granite.roughness },
-      mossNormalTex: { value: moss.normal }, mossRoughTex: { value: moss.roughness }, featherTex: { value: featherMoss },
+      stoneNormalTex: { value: granite.normal },
+      mossNormalTex: { value: moss.normal }, featherTex: { value: featherMoss },
       gravelTex: { value: gravel.color }, gravelNormalTex: { value: gravel.normal },
       gravelRoughHeightTex: { value: gravel.roughness },
     });
@@ -284,8 +321,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         uniform vec3 mossTint, soilTint;
         uniform sampler2D habitatMap;
         uniform vec2 habitatUV;
-        uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, mossRoughTex, featherTex;
-        uniform sampler2D stoneNormalTex, stoneRoughTex;
+        uniform sampler2D floorTex, mossTex, stoneTex, mossNormalTex, featherTex;
+        uniform sampler2D stoneNormalTex;
         uniform sampler2D gravelTex, gravelNormalTex, gravelRoughHeightTex;
         ${surfaceNoiseGLSL}
         ${waterGLSL}
@@ -396,32 +433,34 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
           // Broad drifts, centimeter-scale crust and filtered grains share the same world coordinates.
           mat2 windAxes = mat2(.89, .46, -.46, .89);
           vec2 driftUV = (windAxes * p) * vec2(1.6, 3.8);
-          vec2 crustUV = p * 13.0 + vec2(9.4, 2.1);
-          vec2 grainUV = p * 72.0;
-          float driftDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(driftUV)));
-          float crustDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(crustUV)));
-          float grainDetail = 1.0 - smoothstep(.27, 1.15, length(fwidth(grainUV)));
+          vec2 grainUV = snowGrainAxes * p * 72.0;
+          float driftDetail = snowDetail(driftUV);
+          float grainDetail = snowDetail(grainUV);
           vec3 mounds = snowRelief(driftUV);
-          vec3 crust = snowRelief(crustUV);
+          vec3 crust = snowCrust(p);
           vec3 grains = snowRelief(grainUV);
           snowSlope = transpose(windAxes) * (mounds.xy * vec2(.13, .27))
             * driftDetail * mix(1.0, .28, compaction);
-          snowSlope += crust.xy * crustDetail * mix(.13, .19, compaction) + grains.xy * grainDetail * .13;
+          snowSlope += crust.xy + grains.xy * snowGrainAxes * grainDetail * .05;
 
           float sparkle = smoothstep(.80, .99, grains.z) * grainDetail;
           vec3 snow = mix(vec3(.83,.88,.93), vec3(.67,.73,.79), compaction);
-          snow *= .90 + powder * .08 + (crust.z - .5) * .075 * crustDetail;
+          snow *= .90 + powder * .08 + crust.z * .3;
           snowRoughness = mix(.84, .64, compaction) - sparkle * .17;
 
           // Fine grit fills the gaps between the larger instanced chips near the player.
-          vec2 gritUV = p * 27.0;
+          vec2 gritUV = snowCrustAxes * p * 27.0;
           vec2 cell = floor(gritUV);
           float size = hashSurface(cell + 17.0);
           vec2 chip = vec2(hashSurface(cell), hashSurface(cell + 31.0)) * .50 + .25;
-          float footprint = length((fract(gritUV) - chip) * vec2(1.0, 1.25));
+          vec2 chipAxis = snowGradient(cell + 53.0);
+          vec2 chipPoint = fract(gritUV) - chip;
+          chipPoint = vec2(dot(chipPoint, chipAxis), dot(chipPoint, vec2(-chipAxis.y, chipAxis.x)) * 1.6);
+          float footprint = length(chipPoint) + (grains.z - .5) * .09;
+          float chipSize = mix(.05, .19, hashSurface(cell + 71.0));
           float pixel = length(fwidth(gritUV));
-          float snowGrit = (1.0 - smoothstep(.10, .13 + .15 * size, footprint))
-            * smoothstep(.64, .79, size) * (1.0 - smoothstep(.35, .9, pixel)) * compaction;
+          float snowGrit = (1.0 - smoothstep(chipSize - pixel * .5, chipSize + .06 + pixel * .5, footprint))
+            * smoothstep(.64, .98, size) * (1.0 - smoothstep(.25, .7, pixel)) * compaction;
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(snow, trailGrain * .78, snowGrit * .72), snowCover);
         }
       `)
@@ -439,15 +478,21 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         normal = normalize(getTangentFrame(-vViewPosition, normal, soilPoint.xz) * surfaceNormal);
       `)
       .replace('#include <roughnessmap_fragment>', `
-        float soilRoughness = texture2D(roughnessMap, soilPoint.xz).g;
-        float mossRoughness = texture2D(mossRoughTex, mossPoint.xz).g;
-        float trailRoughness = texture2D(stoneRoughTex, trailUV).g;
+        float soilRoughness = texture2D(roughnessMap, soilPoint.xz).r;
+        float mossRoughness = texture2D(roughnessMap, mossPoint.xz).g;
+        float trailRoughness = texture2D(roughnessMap, trailUV).b;
         trailRoughness = .82 + .12 * trailRoughness;
         float dryRoughness = mix(mix(soilRoughness, trailRoughness, packed), mossRoughness, cover);
         dryRoughness = mix(dryRoughness, .91, stone);
         dryRoughness = mix(dryRoughness, gravelRoughness, gravelCover);
         float roughnessFactor = clamp(dryRoughness * (.97 - .16*damp) - .18*wetBank, .43, .97);
         roughnessFactor = mix(roughnessFactor, snowRoughness, snowCover);
+      `)
+      .replace('#include <aomap_fragment>', `
+        // Dense canopy covers part of the sky that lights the floor. Litter and moss trap what is left.
+        float skyVisibility = mix(1.0, .66, habitat.g);
+        reflectedLight.indirectDiffuse *= skyVisibility;
+        reflectedLight.indirectSpecular *= skyVisibility * mix(.55, 1.0, max(gravelCover, wetBank));
       `);
   };
   return {

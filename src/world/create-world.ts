@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LoadingProgress } from '../ui/shell';
 import { makeLake } from '../rendering/lake';
+import { roughnessFromColor } from '../rendering/surface-maps';
 import { makeForestFloor } from '../vegetation/forest-floor';
 import { birchTexture, makeVegetation } from '../vegetation/vegetation';
 import { makeStructures } from './structures';
@@ -45,17 +46,18 @@ export async function createWorld(sunDirection: THREE.Vector3, sunColor: THREE.C
     asset('bark-normal', false, neutralNormal),
     asset('smaland-feather-moss', true, () => surfaceTexture('moss')),
   ]);
+  const barkRough = roughnessFromColor(bark, .72, .99);
   progress(65, 'loadingVegetation');
   await waitForPaint();
   const uniforms = { moss: { value: .75 }, wind: { value: .26 }, time: { value: 0 }, autumn: { value: 0 }, snow: { value: 0 } };
-  const forest = makeVegetation(uniforms, { bark, barkNormal, birch, rock, moss, floor, featherMoss });
+  const forest = makeVegetation(uniforms, { bark, barkNormal, barkRough, birch, rock, moss, floor, featherMoss });
   const forestFloor = makeForestFloor();
   progress(80, 'loadingLandscape');
   await waitForPaint();
   const water = makeLake(uniforms, sunDirection, sunColor, true);
   const ground = terrainMaterial(uniforms, floor, moss, featherMoss, rock, gravel, forest.habitat);
   const terrain = makeTerrain(ground.material, rock, uniforms.snow);
-  const structures = makeStructures(bark, barkNormal, uniforms.snow);
+  const structures = makeStructures(bark, barkNormal, barkRough, uniforms.snow);
 
-  return { uniforms, forest, forestFloor, water, ground, terrain, structures, trailSurfaces: { floor, gravel, bark, barkNormal, featherMoss }, adventureSurfaces: { rock, moss, bark, barkNormal, featherMoss } };
+  return { uniforms, forest, forestFloor, water, ground, terrain, structures, trailSurfaces: { floor, gravel, bark, barkNormal, barkRough, featherMoss }, adventureSurfaces: { rock, moss, bark, barkNormal, barkRough, featherMoss } };
 }

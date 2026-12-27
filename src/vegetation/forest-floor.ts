@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addMicroSurface } from '../rendering/surface-maps';
 import { defaultAssets, type AssetSettings } from '../assets/settings';
 import { makeInstanceScale, previewInstance } from '../assets/asset-scales';
 import { heightAt, lake, moisture, noise, pathDistance, pathX, randomFrom, riverBounds, waterRatio, WORLD_SIZE } from '../world/terrain';
@@ -133,8 +134,9 @@ export function makeForestFloor() {
     if (moisture(x, z) < .39 || waterRatio(x, z) < 1.09 || pathDistance(x, z) < 1.28) continue;
     mushroomCluster(x, z, 3 + Math.floor(rng() * 9), rng());
   }
-  const capMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .81 });
-  const stemMaterial = capMaterial.clone();
+  const capMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72 });
+  addMicroSurface(capMaterial, 'pores', 3, .35);
+  const stemMaterial = addMicroSurface(capMaterial.clone(), 'fiber', 3, .4);
   const fungi = mushrooms.flatMap((entries, i) => [
     scatter(mushroomGeometry('cap', i), capMaterial, entries),
     scatter(mushroomGeometry('stem', i), stemMaterial, entries),
@@ -163,7 +165,8 @@ export function makeForestFloor() {
     if (shore < .94 || shore > 1.15 || pathDistance(x, z) < 1.5 || noise(x * .51, z * .51) < -.12) continue;
     reeds.push(makeDetail(x, z, .26 + riverReeds() * .61, straw.clone().lerp(dry, riverReeds())));
   }
-  const reedMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: .95 });
+  const reedMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: .88 });
+  addMicroSurface(reedMaterial, 'fiber', 5, .5);
   const reedMesh = scatter(reedGeometry(), reedMaterial, reeds);
   group.add(reedMesh);
 
@@ -175,7 +178,8 @@ export function makeForestFloor() {
     if (waterRatio(x, z) < 1.01 || Math.abs(x) > WORLD_SIZE / 2 - 1 || noise(x * .105, z * .105) < -.34) continue;
     litter.push(makeDetail(x, z, .045 + rng() * .080, autumnColors[Math.floor(rng()*autumnColors.length)]));
   }
-  const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .9 });
+  const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .8 });
+  addMicroSurface(litterMaterial, 'fiber', 4, .5);
   const leafMesh = scatter(leafGeometry(), litterMaterial, litter);
   groundDetails.add(leafMesh);
   const scaleFungi = fungi.map(makeInstanceScale);

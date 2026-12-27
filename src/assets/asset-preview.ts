@@ -18,7 +18,7 @@ const modelsByGroup: Record<string, readonly Model[]> = {
   bosbodem: ['soil', 'mushroom', 'reed'], water: ['lake'], houtwerk: ['dock', 'tower'],
 };
 
-export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer,
+export function makeAssetPreview(app: HTMLElement,
   createModel: (id: Model, foliage: boolean) => THREE.Object3D | null) {
   const stage = app.querySelector<HTMLElement>('#asset-stage')!;
   const viewport = stage.querySelector<HTMLElement>('#asset-orbit')!;
@@ -29,7 +29,7 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
   const toggle = app.querySelector<HTMLButtonElement>('#asset-isolate')!;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#252d27');
-  scene.add(new THREE.HemisphereLight('#edf3ff', '#ada294', 2.25));
+  scene.add(new THREE.HemisphereLight('#edf3ff', '#ada294', .85));
   const key = new THREE.DirectionalLight('#fff1db', 2.9);
   key.position.set(3, 7, 5);
   const fill = new THREE.DirectionalLight('#b2c6de', 1.05);
@@ -170,7 +170,7 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
     selectGroup, setOpen,
     get visible() { return visible; },
     refresh() { if (visible) replaceSubject(false); },
-    render() {
+    render(draw: (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void) {
       const outer = app.getBoundingClientRect();
       const view = viewport.getBoundingClientRect();
       if (!outer.width || !outer.height || !view.width || !view.height) return;
@@ -183,7 +183,12 @@ export function makeAssetPreview(app: HTMLElement, renderer: THREE.WebGLRenderer
         boundsPending = false;
       }
       orbit.update();
-      renderer.render(scene, camera);
+      // Fit the depth range to the model. Screen-space lighting reconstructs positions from it.
+      const range = camera.position.distanceTo(orbit.target);
+      camera.near = Math.max(.001, range * .02);
+      camera.far = range * 40;
+      camera.updateProjectionMatrix();
+      draw(scene, camera);
     },
   };
 }

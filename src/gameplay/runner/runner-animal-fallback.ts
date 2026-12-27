@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addMicroSurface } from '../../rendering/surface-maps';
 import { makeAnimalShadow } from './runner-animal-shadow';
 
 const species = {
@@ -14,7 +15,8 @@ export function makeFallbackAnimalModels() {
   const oval = new THREE.SphereGeometry(1, 10, 7);
   const tapered = new THREE.CylinderGeometry(.64, 1, 1, 7);
   const point = new THREE.ConeGeometry(1, 1, 5);
-  const eye = new THREE.MeshStandardMaterial({ color: '#1b1410', roughness: .48 });
+  const eye = new THREE.MeshStandardMaterial({ color: '#1b1410', roughness: .24 });
+  addMicroSurface(eye, 'pores', 2, .1);
   const up = new THREE.Vector3(0, 1, 0);
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const makeShadow = makeAnimalShadow();
@@ -22,7 +24,8 @@ export function makeFallbackAnimalModels() {
   function fur(color: string) {
     let material = materials.get(color);
     if (!material) {
-      material = new THREE.MeshStandardMaterial({ color, roughness: .94 });
+      material = new THREE.MeshStandardMaterial({ color, roughness: .9 });
+      addMicroSurface(material, 'fiber', 3, .5);
       materials.set(color, material);
     }
     return material;

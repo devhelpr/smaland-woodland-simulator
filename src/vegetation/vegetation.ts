@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { branchGeometryKeys, defaultAssets, foliageGeometryKeys, placementScaleLimits, type AssetSettings } from '../assets/settings';
 import { makeInstanceScale, previewInstance, refreshInstanceBounds } from '../assets/asset-scales';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addMicroSurface } from '../rendering/surface-maps';
 import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDistance, randomFrom, surfaceNoiseGLSL, waterRatio, WORLD_SIZE, type MaterialSettings, type SurfaceMaps } from '../world/terrain';
 import { erratics, sunsetOverlook } from '../world/landmarks';
 import { bakeCrownAtlas, makeCrownFoliage, solidPlantGeometry, type PlantKind } from './foliage-geometry';
@@ -162,19 +163,24 @@ function applyWind(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: M
   shader.uniforms.foliageSway = sway;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
-      uniform float forestTime, forestWind, foliageSway;
+      uniform float forestTime, forestPreviousTime, forestWind, foliageSway;
+      vec2 windAt(float time, vec2 root) {
+        float gust = sin(time * 1.45 + dot(root, vec2(.18, .11)));
+        float eddy = sin(time * 2.63 + root.x * .32 - root.y * .21);
+        return vec2(.40 + .64 * gust + .22 * eddy, .29 * gust - .19 * eddy);
+      }
     `)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec3 windRoot = instanceMatrix[3].xyz;
-      float gust = sin(forestTime * 1.45 + dot(windRoot.xz, vec2(.18, .11)));
-      float eddy = sin(forestTime * 2.63 + windRoot.x * .32 - windRoot.z * .21);
       float height = max(position.y, 0.0);
       float bend = min(height * height, 1.4);
       ${tree ? 'bend *= .38 + min(length(position.xz) * 3.2, .64);' : ''}
-      vec2 windOffset = vec2(.40 + .64 * gust + .22 * eddy, .29 * gust - .19 * eddy);
-      vec2 localWind = vec2(dot(normalize(instanceMatrix[0].xz), windOffset),
-        dot(normalize(instanceMatrix[2].xz), windOffset));
-      transformed.xz += localWind * bend * forestWind * foliageSway * ${movement.toFixed(4)};
+      vec2 windX = normalize(instanceMatrix[0].xz), windZ = normalize(instanceMatrix[2].xz);
+      float windReach = bend * forestWind * foliageSway * ${movement.toFixed(4)};
+      vec2 windNow = windAt(forestTime, instanceMatrix[3].xz);
+      transformed.xz += vec2(dot(windX, windNow), dot(windZ, windNow)) * windReach;
+      // The motion vectors use this to follow the sway.
+      vec2 windChange = windAt(forestPreviousTime, instanceMatrix[3].xz) - windNow;
+      vec2 previousWindOffset = vec2(dot(windX, windChange), dot(windZ, windChange)) * windReach;
     `);
 }
 
@@ -194,6 +200,9 @@ function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number, 
     map: solid ? null : canopyMap ?? (tree ? null : foliageTexture(kind)), vertexColors: solid, side: THREE.DoubleSide,
     alphaTest: solid ? 0 : tree ? .33 : .43, alphaToCoverage: !solid, roughness: tree && solid ? .68 : .87,
   });
+  // Tree models are one unit tall. Smaller plants need fewer repeats for the same scale in the world.
+  addMicroSurface(material, 'fiber', tree ? 46 : 9, solid ? .42 : .6);
+  material.defines!.WIND_MOTION = '';
   material.onBeforeCompile = (shader) => {
     applyWind(shader, uniforms, sway, movement, tree);
     shader.uniforms.autumnAmount = uniforms.autumn;
@@ -265,6 +274,8 @@ function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number, 
       `)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse *= vFoliageExposure;
+        // Leaves hide most of the sky from each other, so limit the grazing reflection.
+        reflectedLight.indirectSpecular *= vFoliageExposure * vFoliageExposure * .55;
       `);
     if (lod) applyVegetationLod(shader, lod);
   };
@@ -826,7 +837,7 @@ function limit(batch: Batch, density: number) {
 
 export function makeVegetation(uniforms: MaterialSettings, maps: {
   bark: THREE.Texture;
-  barkNormal: THREE.Texture;
+  barkNormal: THREE.Texture; barkRough: THREE.Texture;
   birch: SurfaceMaps;
   rock: SurfaceMaps;
   moss: SurfaceMaps;
@@ -923,7 +934,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     x, z, size, rank, width, y: heightAt(x, z), rotation: random() * TAU, tone: .66 + random() * .39,
   });
 
-  const trunks = new THREE.MeshStandardMaterial({ map: maps.bark, normalMap: maps.barkNormal, normalScale: new THREE.Vector2(.72, .72), roughness: .94 });
+  const trunks = new THREE.MeshStandardMaterial({ map: maps.bark, normalMap: maps.barkNormal, roughnessMap: maps.barkRough, normalScale: new THREE.Vector2(.72, .72), roughness: 1 });
   const spruceBark = trunks.clone();
   spruceBark.onBeforeCompile = (shader) => {
     shader.uniforms.featherMoss = { value: maps.featherMoss };
@@ -1097,6 +1108,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
     const material = (lod?: Lod) => {
       const bark = source.clone();
       bark.vertexColors = true;
+      bark.defines = { ...bark.defines, WIND_MOTION: '' };
       bark.onBeforeCompile = (shader, renderer) => {
         source.onBeforeCompile(shader, renderer);
         applyWind(shader, uniforms, foliageSway, treeMovement, true);

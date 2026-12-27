@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addMicroSurface } from '../../rendering/surface-maps';
 import { solidPlantGeometry } from '../../vegetation/foliage-geometry';
 import type { createWorld } from '../../world/create-world';
 import { randomFrom } from '../../world/terrain';
@@ -23,7 +24,7 @@ const obstacleSizes = {
 
 function makeGroundMaterial({ floor, gravel }: TrailWorld['trailSurfaces']) {
   const material = new THREE.MeshStandardMaterial({
-    map: floor.color, roughness: .94, vertexColors: true,
+    map: floor.color, normalMap: floor.normal, roughnessMap: floor.roughness, roughness: 1, vertexColors: true,
   });
   material.onBeforeCompile = shader => {
     shader.uniforms.trailGravel = { value: gravel.color };
@@ -86,12 +87,12 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
   sun.shadow.intensity = .77;
   const skyFill = new THREE.DirectionalLight('#f0d7b6', .58);
   skyFill.position.set(6, 4, 8);
-  scene.add(sun, sun.target, skyFill, new THREE.HemisphereLight('#e5efd9', '#585233', 1.6));
+  scene.add(sun, sun.target, skyFill, new THREE.HemisphereLight('#e5efd9', '#585233', .62));
   const groundMaterial = makeGroundMaterial(trailSurfaces);
   const makeWildlifeSlot = makeWildlife(animalModels);
   const makeAmber = makeRunnerAmber();
   const bark = new THREE.MeshStandardMaterial({
-    map: trailSurfaces.bark, normalMap: trailSurfaces.barkNormal, roughness: .95,
+    map: trailSurfaces.bark, normalMap: trailSurfaces.barkNormal, roughnessMap: trailSurfaces.barkRough, roughness: 1,
   });
   const log = makeRunnerLog(trailSurfaces, obstacleSizes.log);
   log.geometry.computeBoundingBox();
@@ -120,14 +121,15 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
     const { trunk, crown, canopy } = forest.trailTree(kind);
     return {
       trunk, crown,
-      needles: new THREE.MeshStandardMaterial({
-        map: canopy, alphaTest: .35, side: THREE.DoubleSide, roughness: 1,
-      }),
+      needles: addMicroSurface(new THREE.MeshStandardMaterial({
+        map: canopy, alphaTest: .35, side: THREE.DoubleSide, roughness: .92,
+      }), 'fiber', 46, .5),
     };
   });
   const grasses = solidPlantGeometry('grass');
   const ferns = solidPlantGeometry('fern');
-  const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  const foliage = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .86 });
+  addMicroSurface(foliage, 'fiber', 9, .5);
   const transform = new THREE.Object3D();
   const tint = new THREE.Color();
 
@@ -345,5 +347,5 @@ export function makeRunnerTrail({ forest, trailSurfaces }: TrailWorld, animalMod
     }
   }
 
-  return { scene, reset, update, collision, warning, trackWarning, amberAt };
+  return { scene, sun, reset, update, collision, warning, trackWarning, amberAt };
 }

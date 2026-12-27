@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { surfaceNoiseGLSL } from '../world/terrain';
+import { surfaceOutputGLSL } from './shader-library';
+import { cloudMapGLSL, makeClouds } from './clouds';
 import { auroraDefaults, auroraGLSL, type AuroraTuning } from './aurora';
 import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
-import type { SkyMode } from './weather';
+import type { Quality, SkyMode } from './weather';
 
 export interface SkyPalette {
   cloudLight: string;
@@ -17,12 +19,15 @@ export interface SkyTuning {
   horizonWarmth: number;
 }
 
-export function makeSky(sunDirection: THREE.Vector3) {
+export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vector3) {
+  const clouds = makeClouds(renderer, sunDirection);
+  const cloudTint = new THREE.Color(1, 1, 1);
   let cloudDrift = 1;
   let auroraSpeed = auroraDefaults.auroraSpeed / 100;
   const uniforms = {
-    cloudScale: { value: 1 }, cloudFeather: { value: 1 }, cloudVariant: { value: 0 },
-    cloudTint: { value: new THREE.Color() },
+    ...clouds.uniforms,
+    cloudScale: { value: 1 }, cloudVariant: { value: 0 },
+    cloudTint: { value: cloudTint },
     sunDirection: { value: sunDirection },
     moonDirection: { value: moonDirection },
     night: { value: false },
@@ -41,6 +46,8 @@ export function makeSky(sunDirection: THREE.Vector3) {
     solarRadiance: { value: new THREE.Color() },
     solarDisk: { value: new THREE.Vector2() },
     directLight: { value: 0 },
+    capture: { value: false },
+    captureLight: { value: new THREE.Color() },
     cloudLight: { value: new THREE.Color() },
     cloudShadow: { value: new THREE.Color() },
   };
@@ -58,16 +65,20 @@ export function makeSky(sunDirection: THREE.Vector3) {
       }
     `,
     fragmentShader: /* glsl */ `
+      ${surfaceOutputGLSL}
       varying vec3 skyDirection;
+      uniform bool capture;
+      uniform vec3 captureLight;
       uniform vec3 sunDirection;
       uniform bool night;
       uniform float sunGlow, upperDarkness, horizonWarmth, cloudCover, directLight;
       uniform vec2 cloudOffset, solarDisk;
-      uniform float cloudScale, cloudFeather, cloudVariant;
+      uniform float cloudScale, cloudVariant;
       uniform vec3 cloudTint;
       uniform vec3 skyCoefficients[10], solarRadiance, cloudLight, cloudShadow;
       ${surfaceNoiseGLSL}
       ${auroraGLSL}
+      ${cloudMapGLSL}
       ${nightSkyGLSL}
 
       float cloudNoise(vec2 p) {
@@ -85,10 +96,6 @@ export function makeSky(sunDirection: THREE.Vector3) {
       vec2 cloudCoordinates(vec3 ray) {
         // Stereographic projection preserves the local proportions of shapes on the sky dome.
         return ray.xz / (1.0 + ray.y) * (9.2 * cloudScale);
-      }
-
-      float cloudDensity(vec2 p) {
-        return cloudNoise(p) + (surfaceNoise(p*4.9)-.5)*.061;
       }
 
       vec3 skyRadiance(float height, float sunAlignment) {
@@ -131,43 +138,42 @@ export function makeSky(sunDirection: THREE.Vector3) {
         float transmission = 1.0;
 
         if (height > .012 && cloudCover > 0.0) {
-          vec2 skyPoint = cloudCoordinates(ray);
-          vec2 shift = cloudVariant * vec2(.433,.237);
-          vec2 p = skyPoint + cloudOffset + shift + vec2(2.8,4.1);
-          vec2 warp = vec2(surfaceNoise(p * .55), surfaceNoise(p * .55 + vec2(13.1, 7.2)));
-          p += (warp - .5) * .58;
-          float density = cloudDensity(p);
-          float cutoff = mix(.81, .26, cloudCover);
-          float cloud = smoothstep(cutoff - .016*cloudFeather, cutoff + .054*cloudFeather, density);
           float horizonFade = smoothstep(.012, mix(.20,.108,dusk), height);
-          vec3 lightRay = normalize(ray + (sunDirection - vec3(0.0,.24*dusk,0.0))*.09);
-          float shadow = cloudDensity(p + cloudCoordinates(lightRay) - skyPoint);
-          float edgeLight = clamp(.55 + (density - shadow) * 6.4, .0, 1.0);
-          float thickness = smoothstep(cutoff-.012, cutoff + .19, density);
-          vec3 ambientCloud = cloudShadow * mix(.43, .81, 1.0-dusk) * cloudTint;
-          vec3 litCloud = cloudLight * cloudTint * (.33 + solarRadiance * directLight * 1.22);
-          float irradiance = edgeLight * (1.0 - mix(.40,.57,dusk)*thickness);
-          vec3 cloudColor = mix(ambientCloud, litCloud, irradiance);
-          cloudColor *= mix(vec3(1.0), horizonTint, .46);
-          float rim = (1.0-thickness)*(1.0-thickness) * (.26 + .74*edgeLight);
-          cloudColor += solarRadiance * directLight * (.38*halo + .19*dusk*pow(towardSun, 6.0)) * rim;
-          cloudColor = mix(skyColor, cloudColor, smoothstep(.012,mix(.23,.16,dusk),height));
-          float cloudOpacity = cloud * horizonFade;
-          skyColor = mix(skyColor, cloudColor, cloudOpacity);
-          transmission -= cloudOpacity * (.50 + .50*thickness);
+          vec4 clouds = cloudsAt(ray);
 
-          vec2 upperLayer = skyPoint * 1.29 + cloudOffset*.54 + shift + vec2(17.2,3.1);
-          float wisps = smoothstep(.60,.77,cloudNoise(upperLayer)) * (1.0-cloud);
-          skyColor = mix(skyColor, mix(ambientCloud,litCloud,.78), wisps * horizonFade * min(.19, cloudCover));
+          // Thin ice clouds above the volumetric layer.
+          vec2 upperLayer = cloudCoordinates(ray) * 1.29 + cloudOffset*.54 + cloudVariant * vec2(.433,.237) + vec2(17.2,3.1);
+          float wisps = smoothstep(.60,.77,cloudNoise(upperLayer));
+          vec3 wispColor = mix(cloudShadow * .6, cloudLight * (.33 + solarRadiance * directLight * 1.22), .78) * cloudTint;
+          skyColor = mix(skyColor, wispColor, wisps * horizonFade * min(.19, cloudCover));
+
+          // Distant clouds fade into the color of the air in front of them.
+          vec3 cloudColor = clouds.rgb * mix(vec3(1.0), horizonTint, .46);
+          cloudColor = mix(skyColor * clouds.a, cloudColor, smoothstep(.012,mix(.23,.16,dusk),height));
+          skyColor = mix(skyColor, skyColor * (1.0 - clouds.a) + cloudColor, horizonFade);
+          transmission -= clouds.a * horizonFade;
         }
 
-        skyColor += solarRadiance * disk * light * transmission * mix(4.0, 8.0, limb);
+        if (!capture) skyColor += solarRadiance * disk * light * transmission * mix(4.0, 8.0, limb);
         return skyColor;
+      }
+
+      // Surround image-based light with the tree line and forest floor.
+      vec3 forestSurround(vec3 ray, vec3 sky) {
+        vec2 bearing = normalize(ray.xz + vec2(.0001, 0.0));
+        float treeline = .10 + .20 * surfaceNoise(bearing * 5.0 + 20.0);
+        float cover = .86 * (1.0 - smoothstep(treeline, treeline + .30, ray.y));
+        vec3 trees = captureLight * vec3(.052, .064, .034);
+        vec3 floorLight = captureLight * vec3(.088, .078, .048);
+        return mix(sky, mix(floorLight, trees, smoothstep(-.12, .12, ray.y)), ray.y < 0.0 ? 1.0 : cover);
       }
 
       void main() {
         vec3 ray = normalize(skyDirection);
-        gl_FragColor = vec4(night ? nightRadiance(ray) : dayRadiance(ray), 1.0);
+        vec3 radiance = night ? nightRadiance(ray) : dayRadiance(ray);
+        if (capture) radiance = forestSurround(ray, radiance);
+        gl_FragColor = vec4(radiance, 1.0);
+        surfaceTarget = vec4(0.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -178,12 +184,32 @@ export function makeSky(sunDirection: THREE.Vector3) {
   dome.renderOrder = 1000;
   dome.frustumCulled = false;
 
+  let sunHeight = 1;
+  function lightClouds() {
+    const { solarRadiance, directLight, cloudLight, cloudShadow, cloudCover } = uniforms;
+    clouds.settings.cover = cloudCover.value;
+    // A closed cloud deck glows evenly from above. A low sun leaves the bright sky as the main source.
+    const deck = THREE.MathUtils.smoothstep(cloudCover.value, .6, .9);
+    const dusk = 1 - THREE.MathUtils.smoothstep(sunHeight, .1, .72);
+    const fill = 1.15 + .7 * deck + 1.25 * dusk;
+    clouds.settings.sunlight.copy(cloudLight.value).multiply(cloudTint).multiply(solarRadiance.value).multiplyScalar(directLight.value * 1.5);
+    clouds.settings.skylight.copy(cloudShadow.value).multiply(cloudTint).multiplyScalar(fill);
+    // The palette does not follow the sun slider, so cap the light that a low sun can leave in the sky.
+    const { r, g, b } = clouds.settings.skylight;
+    const limit = .14 + .62 * THREE.MathUtils.smoothstep(sunHeight, 0, .4);
+    clouds.settings.skylight.multiplyScalar(Math.min(1, limit / Math.max(.2126 * r + .7152 * g + .0722 * b, .001)));
+    clouds.invalidate();
+  }
+
   return {
     dome,
+    /** Omits the solar and lunar disks while the image-based light is captured. */
+    setCapture(active: boolean) { uniforms.capture.value = active; },
     solarRadiance: uniforms.solarRadiance.value,
     setMode(mode: SkyMode) {
       uniforms.night.value = mode !== 'day';
       uniforms.showAurora.value = mode === 'aurora';
+      if (mode !== 'day') uniforms.captureLight.value.set('#a0b6d6').multiplyScalar(.09);
     },
     setAurora(tuning: AuroraTuning) {
       uniforms.auroraBrightness.value = tuning.auroraBrightness / 100;
@@ -195,9 +221,12 @@ export function makeSky(sunDirection: THREE.Vector3) {
     setAssets(assets: AssetSettings) {
       cloudDrift = assets.cloudDrift / 100;
       uniforms.cloudScale.value = 100 / assets.cloudSize;
-      uniforms.cloudFeather.value = assets.cloudSoftness / 100;
       uniforms.cloudVariant.value = assets.cloudVariation;
-      uniforms.cloudTint.value.set(assets.cloudTint);
+      cloudTint.set(assets.cloudTint);
+      clouds.settings.scale = uniforms.cloudScale.value;
+      clouds.settings.feather = assets.cloudSoftness / 100;
+      clouds.settings.variant = assets.cloudVariation;
+      lightClouds();
     },
     setAtmosphere(palette: SkyPalette, cloudCover: number, tuning: SkyTuning, elevation: number, turbidity: number, directLight: number) {
       calculateSkyCoefficients(uniforms.skyCoefficients.value, elevation, turbidity);
@@ -207,17 +236,25 @@ export function makeSky(sunDirection: THREE.Vector3) {
       const lower = apparentSolarElevation(elevation - radius);
       uniforms.solarDisk.value.set(THREE.MathUtils.degToRad((upper + lower) * .5), (upper - lower) / (2 * radius));
       uniforms.directLight.value = directLight;
+      sunHeight = Math.sin(THREE.MathUtils.degToRad(elevation));
+      uniforms.captureLight.value.copy(uniforms.solarRadiance.value).multiplyScalar(directLight * .8).addScalar(.55);
       uniforms.cloudCover.value = cloudCover;
       uniforms.sunGlow.value = tuning.sunGlow;
       uniforms.upperDarkness.value = tuning.upperDarkness;
       uniforms.horizonWarmth.value = tuning.horizonWarmth;
       uniforms.cloudLight.value.set(palette.cloudLight);
       uniforms.cloudShadow.value.set(palette.cloudShadow);
+      lightClouds();
     },
+    setQuality(quality: Quality) { clouds.setQuality(quality); },
+    /** Returns true when the clouds have changed enough to refresh reflections and image-based light. */
     update(wind: number, delta: number) {
       if (uniforms.showAurora.value) uniforms.auroraTime.value += delta * auroraSpeed;
       uniforms.cloudOffset.value.x += delta * wind * cloudDrift * .053;
       uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
+      if (uniforms.night.value) return false;
+      // Wind moves the volumetric layer in meters.
+      return clouds.update(delta * wind * cloudDrift * 17, delta * wind * cloudDrift * 6);
     },
   };
 }

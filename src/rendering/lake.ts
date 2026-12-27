@@ -3,6 +3,7 @@ import type { AssetSettings } from '../assets/settings';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lake, riverBounds, surfaceNoiseGLSL, waterGLSL, type MaterialSettings } from '../world/terrain';
+import { surfaceOutputGLSL } from './shader-library';
 
 const waterShader = {
   name: 'ForestLake',
@@ -33,6 +34,7 @@ const waterShader = {
     }
   `,
   fragmentShader: /* glsl */ `
+    ${surfaceOutputGLSL}
     uniform sampler2D tDiffuse;
     uniform vec3 color, sunDirection, sunTint;
     uniform float lakeTime, lakeWind, sunStrength, waterLight, waveScale, waveStrength, reflectivity;
@@ -58,7 +60,9 @@ const waterShader = {
       float amplitude = (.002 + lakeWind*.016) * (.44 + .56*deepWater) * waveStrength;
       vec3 normal = normalize(vec3(ripple.x*amplitude, 1.0, ripple.y*amplitude));
       float facing = max(dot(viewDirection, normal), 0.0);
-      float fresnel = .031 + .969*pow(1.0 - facing, 4.6);
+      // Schlick's approximation for water, with an index of refraction of 1.333. Waves too small
+      // to resolve widen the view angle a little at grazing incidence.
+      float fresnel = .0204 + .9796 * pow(1.0 - max(facing, amplitude * 1.6), 5.0);
       vec2 reflectedUV = vReflection.xy / vReflection.w + ripple * amplitude * .082;
       vec3 reflectedScene = texture2D(tDiffuse, clamp(reflectedUV, .001, .999)).rgb;
 
@@ -67,7 +71,7 @@ const waterShader = {
       float shoreline = smoothstep(.001, .105 + sediment*.052, depth);
       float opticalDepth = depth / max(.32, facing);
       float absorbed = 1.0 - exp(-opticalDepth * (2.7 + sediment*.95));
-      float reflected = shoreline * min(.98, reflectivity * mix(.13, .94, smoothstep(.03, .88, fresnel)));
+      float reflected = shoreline * min(.98, reflectivity * fresnel);
       float tinted = absorbed * (1.0 - reflected);
       float opacity = reflected + tinted;
       vec3 waterTint = mix(vec3(.064,.058,.036), color, deepWater);
@@ -84,6 +88,7 @@ const waterShader = {
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       #include <fog_fragment>
+      surfaceTarget = vec4(0.0);
     }
   `,
 };
@@ -122,18 +127,42 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
   const lastOrientation = new THREE.Quaternion();
   let lastRender = -Infinity;
 
-  surface.onBeforeRender = (renderer, scene, camera, geometry, mat, group) => {
+  let skipped = false;
+  let prepared = false;
+
+  function updateReflection(...args: Parameters<typeof renderReflection>) {
+    const camera = args[2];
     const now = settings.time.value;
-    const moved = lastPosition.distanceToSquared(camera.position) > .0025 || lastOrientation.angleTo(camera.quaternion) > .006;
-    if (!moved && now - lastRender < .09) return;
-    renderReflection.call(surface, renderer, scene, camera, geometry, mat, group);
+    const distanceSquared = lastPosition.distanceToSquared(camera.position);
+    const angle = lastOrientation.angleTo(camera.quaternion);
+    if (distanceSquared <= .0025 && angle <= .006 && now - lastRender < .09) return;
+    // The texture matrix keeps the previous image in place on the water, so a small move can reuse it once.
+    if (!skipped && lastRender > -Infinity && distanceSquared < .01 && angle < .03) {
+      skipped = true;
+      return;
+    }
+    skipped = false;
+    renderReflection.apply(surface, args);
     lastPosition.copy(camera.position);
     lastOrientation.copy(camera.quaternion);
     lastRender = now;
+  }
+
+  surface.onBeforeRender = (...args) => {
+    if (!prepared) updateReflection(...args);
+    prepared = false;
   };
+
+  const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
 
   return {
     surface,
+    /** Renders the mirror image ahead of the main pass. Switching targets inside that pass is slow on tiled GPUs. */
+    prepareReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      prepared = frustum.setFromProjectionMatrix(viewProjection).intersectsObject(surface);
+      if (prepared) updateReflection(renderer, scene, camera, surface.geometry, material, new THREE.Group());
+    },
     invalidateReflection() { lastRender = -Infinity; },
     setAssets(assets: AssetSettings) {
       material.uniforms.waveScale.value = 100 / assets.waveSize;

@@ -39,7 +39,8 @@ export function applyVegetationLod(shader: WebGLProgramParametersWithUniforms, {
       float lodBlend = smoothstep(lodRange.x, lodRange.y, vVegetationDistance);
       float lodCoverage = lodRange.z > 0.0
         ? 1.0 - smoothstep(lodRange.z - 7.0, lodRange.z, vVegetationDistance) : 1.0;
-      uvec2 lodPixel = uvec2(gl_FragCoord.xy);
+      // A new pattern each frame lets temporal anti-aliasing resolve the blend.
+      uvec2 lodPixel = uvec2(gl_FragCoord.xy) + uint(temporalPhase) * uvec2(37u, 17u);
       uint lodHash = (lodPixel.x ^ (lodPixel.y * 1664525u)) * 747796405u + 2891336453u;
       lodHash = ((lodHash >> ((lodHash >> 28u) + 4u)) ^ lodHash) * 277803737u;
       float lodSample = float(((lodHash >> 22u) ^ lodHash) & 65535u) * (1.0 / 65536.0);

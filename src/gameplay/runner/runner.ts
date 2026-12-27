@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RunnerView } from '../../rendering/forest-view';
 import { element } from '../../ui/dom';
 import { onLanguageChange, t, type MessageKey } from '../../ui/i18n';
 import type { AnimalModelFactory } from './runner-animal-models';
@@ -59,7 +60,7 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
   camera.rotation.order = 'YXZ';
   let loadingModels: Promise<AnimalModelFactory | undefined> | undefined;
   let trail: ReturnType<typeof makeRunnerTrail> | undefined;
-  let view: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | undefined;
+  let view: RunnerView | undefined;
   let phase: Phase = 'off';
   let distanceRecord = loadRecord(distanceRecordKey);
   let scoreRecord = loadRecord(scoreRecordKey);
@@ -174,7 +175,7 @@ export function makeRunner(app: HTMLElement, canvas: HTMLCanvasElement, world: P
       void loadingModels.then(models => {
         if (phase !== 'ready' || trail) return;
         trail = makeRunnerTrail(world, models);
-        view = { scene: trail.scene, camera };
+        view = { scene: trail.scene, camera, sun: trail.sun, get travel() { return distance; } };
         reset();
         refreshCopy();
       });
