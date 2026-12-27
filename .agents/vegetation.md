@@ -4,9 +4,10 @@ Own `src/vegetation/`.
 
 ## Implementation
 
-- `vegetation-layout.ts` computes seeded tree and rock placements for outer sectors. `vegetation.ts` builds instances, streams sectors, and owns collision. Preserve seeds, path and landmark clearances, and the sunset sightline.
+- `vegetation-layout.ts` computes seeded tree and rock placements for outer sectors. `vegetation.ts` builds instances, streams sectors, and owns collision. Preserve seeds, the order of random calls in the kernel, path and landmark clearances, and the sunset sightline.
 - `habitat.ts` exposes dampness, canopy shade, slope, and moss through a CPU sampler and a matching GPU texture. Keep sampling aligned for plant placement, terrain shading, and the minimap.
-- `tree-wood.ts` builds wood geometry. `foliage-geometry.ts` builds detailed crowns and understory and bakes crown atlases. Maintain instanced near, middle, and far tree models and keep CPU visibility and GPU fades aligned in `vegetation-lod.ts`.
+- `tree-wood.ts` builds wood geometry. `foliage-geometry.ts` builds detailed crowns and understory and bakes crown atlases. Maintain instanced near, middle, and far tree models and keep the kernel's selection (`kernel/src/cull.rs`) aligned with the GPU fades in `vegetation-lod.ts`.
+- `instance-culling.ts` draws each model once, with only the instances that are in view and in its detail range. Add models with `addModel` and patches of instances with `addSource`. Shadows still need instances outside the view, so register shadow meshes with `addCaster`. Outer sectors are built one per frame through `stream`; undergrowth is sown by `kernel/src/sow.rs` once it comes within reach.
 - `forest-floor.ts` handles mushrooms, reeds, and seasonal litter. Reuse the terrain and shoreline queries for placement.
 - Keep asset edits consistent across the core, streamed sectors, and isolated previews. Refresh instance bounds after scaling and dispose of superseded geometry after replacing it in all batches.
 

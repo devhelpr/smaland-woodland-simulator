@@ -63,10 +63,11 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   camera.rotation.order = 'YXZ';
 
   const world = await createWorld(sunDirection, sun.color, progress, waitForPaint);
-  const { uniforms, forest, forestFloor, terrain, structures, water } = world;
+  const { uniforms, culling, forest, forestFloor, terrain, structures, water } = world;
   const snow = makeSnow();
   scene.add(terrain.group, forest.group, forestFloor.group, water.surface, structures.group, camera);
 
+  const imageSize = new THREE.Vector2();
   let detailDistance = 39;
   let reflectionSize = 960;
   let detailDirty = true;
@@ -236,6 +237,8 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       previousDetail.copy(camera.position);
       detailDirty = false;
     }
+    terrain.stream();
+    forest.stream();
     if (Math.hypot(previousShadowX - player.x, previousShadowZ - player.z) > 8) updateShadow(player, settings, inAdventure);
     snow.update(uniforms.snow.value > 0, camera, delta, uniforms.wind.value);
     scene.environment = environment.update(delta);
@@ -243,11 +246,16 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     if (sun.visible) {
       renderer.toneMappingExposure /= 1 + 1.25 * uniforms.snow.value * sun.intensity / sunStrength * Math.max(sunDirection.y, 0);
     }
+    camera.updateWorldMatrix(true, false);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    culling.update(camera, renderer.getDrawingBufferSize(imageSize).y, water.inView(camera) ? lake.level : null);
+    culling.castShadows(renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate);
     pipeline.render({
       scene, camera, delta, light: settings.nightMode ? moon : sun, glow: hazeGlow, shafts: shaftLight,
       night: settings.nightMode, time: uniforms.time.value, waterLevel: lake.level, hazeShape, overlay: snow.layer,
       prepare: () => water.prepareReflection(renderer, scene, camera),
     });
+    culling.castShadows(false);
   }
 
   function renderRunner({ scene, camera: runnerCamera, sun: light, travel }: RunnerView, delta: number) {

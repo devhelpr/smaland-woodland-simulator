@@ -99,7 +99,7 @@ button svg, [data-icon] svg { width: 18px; height: 18px; display: block; flex: n
 .icon-button { border: 1px solid var(--rim); display: grid; place-items: center; background: var(--panel-background); width: 41px; height: 41px; border-radius: 9px; }
 .language-toggle { font-size: 12px; font-weight: 750; }
 .icon-button:hover, .icon-button.active { color: var(--accent); border-color: var(--accent-rim); background: var(--selected); }
-#panel, #asset-panel { position: absolute; z-index: 2; right: 29px; top: 82px; bottom: auto; max-height: calc(100% - 131px); display: flex; flex-direction: column; width: 304px; border: 1px solid var(--rim); border-radius: 14px; background: var(--panel-background); box-shadow: 0 12px 45px #0a100d63; backdrop-filter: blur(16px); }
+#panel, #asset-panel { position: absolute; z-index: 2; right: 29px; top: 82px; bottom: auto; max-height: calc(100% - 131px); display: flex; flex-direction: column; width: 304px; border: 1px solid var(--rim); border-radius: 14px; background: var(--panel-background); box-shadow: 0 12px 45px #0a100d63; }
 .panel-title { display: flex; align-items: center; gap: 10px; padding: 15px 15px 14px 17px; border-bottom: 1px solid var(--rim); }
 .section-icon { color: var(--accent); background: var(--selected); padding: 7px; border-radius: 7px; }
 .panel-title h2 { margin: 0; font-size: 16px; font-weight: 650; flex: 1; }

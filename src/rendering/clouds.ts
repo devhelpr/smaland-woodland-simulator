@@ -218,6 +218,8 @@ interface CloudMap {
 /** The sky map is drawn in tiles. A full map takes this many frames, or `urgentFrames` after a settings change. */
 const tilesPerSide = 8;
 const urgentFrames = 4;
+/** Keeps the cloud cost per second, and the pace at which maps blend, independent of the display's refresh rate. */
+const tilesPerSecond = 60;
 
 /**
  * Volumetric clouds, ray marched into a map of the sky dome. The view, the water reflection and the image-based
@@ -274,6 +276,7 @@ export function makeClouds(renderer: THREE.WebGLRenderer, sunDirection: THREE.Ve
   let before = makeMap(), after = makeMap(), next = makeMap();
   let size = 1536;
   let tile = 0;
+  let owed = 0;
   let captures = 0;
   /** No finished map exists yet. */
   let empty = true;
@@ -332,13 +335,16 @@ export function makeClouds(renderer: THREE.WebGLRenderer, sunDirection: THREE.Ve
       changed = true;
     },
     /** Returns true when changed light or shapes have become visible. */
-    update(windX: number, windZ: number) {
+    update(windX: number, windZ: number, delta: number) {
       drift.x += windX;
       drift.y += windZ;
       if (tile === 0) begin();
       const total = tilesPerSide ** 2;
       const hurried = urgent;
-      drawTiles(empty ? total : urgent ? total / urgentFrames : 1);
+      owed = Math.min(owed + delta * tilesPerSecond, 2);
+      const routine = Math.floor(owed);
+      owed -= routine;
+      drawTiles(empty ? total : urgent ? total / urgentFrames : routine);
       let settled = false;
       if (tile === total) {
         [before, after, next] = [after, next, before];

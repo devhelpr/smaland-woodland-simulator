@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { addMicroSurface } from '../rendering/surface-maps';
 import { defaultAssets, type AssetSettings } from '../assets/settings';
-import { makeInstanceScale, previewInstance } from '../assets/asset-scales';
+import { previewInstance } from '../assets/asset-scales';
+import { smallestVisible, type InstanceCulling } from './instance-culling';
 import { heightAt, lake, moisture, noise, pathDistance, pathX, randomFrom, riverBounds, waterRatio, WORLD_SIZE } from '../world/terrain';
 
 type Detail = { x: number; z: number; size: number; angle: number; tone: THREE.Color; rank: number };
 
-function scatter(geometry: THREE.BufferGeometry, material: THREE.Material, details: Detail[], receivesShadow = true) {
+/** The mesh serves the isolated preview. The world draws its instances through a culled source. */
+function scatter(geometry: THREE.BufferGeometry, material: THREE.Material, details: Detail[]) {
   details.sort((a, b) => a.rank - b.rank);
   const mesh = new THREE.InstancedMesh(geometry, material, details.length);
   const pose = new THREE.Object3D();
@@ -18,12 +20,10 @@ function scatter(geometry: THREE.BufferGeometry, material: THREE.Material, detai
     mesh.setMatrixAt(i, pose.matrix);
     mesh.setColorAt(i, detail.tone);
   }
-  mesh.receiveShadow = receivesShadow;
-  mesh.computeBoundingSphere();
   return mesh;
 }
 
-function mushroomGeometry(kind: 'cap' | 'stem', variant: number) {
+function mushroomGeometry(kind: 'cap' | 'stem', variant: number, capSegments = 30) {
   const cap = kind === 'cap';
   const wide = variant === 0;
   const points = cap
@@ -32,7 +32,7 @@ function mushroomGeometry(kind: 'cap' | 'stem', variant: number) {
   const geometry = new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(
     r * (cap && !wide ? .78 : 1.0),
     cap ? (wide ? y : .67 + (y - .64) * 1.22) : y,
-  )), cap ? 30 : 9);
+  )), cap ? capSegments : 9);
   const position = geometry.attributes.position;
   const shades: number[] = [];
   const base = new THREE.Color();
@@ -105,7 +105,7 @@ function reedGeometry() {
   return geometry;
 }
 
-export function makeForestFloor() {
+export function makeForestFloor(culling: InstanceCulling) {
   const group = new THREE.Group();
   const groundDetails = new THREE.Group();
   group.add(groundDetails);
@@ -141,7 +141,16 @@ export function makeForestFloor() {
     scatter(mushroomGeometry('cap', i), capMaterial, entries),
     scatter(mushroomGeometry('stem', i), stemMaterial, entries),
   ]);
-  groundDetails.add(...fungi);
+  function plant({ geometry, material, instanceMatrix, instanceColor }: THREE.InstancedMesh, parent: THREE.Group, coarse?: THREE.BufferGeometry) {
+    const swap = coarse ? 10 : smallestVisible;
+    const model = (shape: THREE.BufferGeometry, pixels: readonly [number, number]) => culling.addModel({
+      geometry: shape, material: material as THREE.Material, metric: 'pixels', range: () => pixels, parent,
+    });
+    const models = [model(geometry, [swap, Infinity])];
+    if (coarse) models.push(model(coarse, [smallestVisible, swap]));
+    return culling.addSource(instanceMatrix.array as Float32Array, instanceColor!.array as Float32Array, models);
+  }
+  const fungiPatches = fungi.map((mesh, i) => plant(mesh, groundDetails, i % 2 === 0 ? mushroomGeometry('cap', i / 2, 12) : undefined));
 
   const straw = new THREE.Color('#e3d49f'), dry = new THREE.Color('#b6a278');
   const reeds: Detail[] = [];
@@ -168,7 +177,7 @@ export function makeForestFloor() {
   const reedMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: .88 });
   addMicroSurface(reedMaterial, 'fiber', 5, .5);
   const reedMesh = scatter(reedGeometry(), reedMaterial, reeds);
-  group.add(reedMesh);
+  const reedPatch = plant(reedMesh, group);
 
   const litter: Detail[] = [];
   const autumnColors = ['#c68132', '#b58746', '#e3a53d', '#914c2f', '#ae783f'].map(value => new THREE.Color(value));
@@ -181,15 +190,12 @@ export function makeForestFloor() {
   const litterMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .8 });
   addMicroSurface(litterMaterial, 'fiber', 4, .5);
   const leafMesh = scatter(leafGeometry(), litterMaterial, litter);
-  groundDetails.add(leafMesh);
-  const scaleFungi = fungi.map(makeInstanceScale);
-  const scaleReeds = makeInstanceScale(reedMesh);
-  const scaleLitter = makeInstanceScale(leafMesh);
+  const litterPatch = plant(leafMesh, groundDetails);
   let reedsFromLandscape = 1;
   let appearance = defaultAssets;
 
   function updateReedCount() {
-    reedMesh.count = Math.round(reeds.length * Math.min(1, reedsFromLandscape * appearance.reedDensity / 100));
+    reedPatch.setCount(Math.round(reeds.length * Math.min(1, reedsFromLandscape * appearance.reedDensity / 100)));
   }
 
   return {
@@ -211,12 +217,12 @@ export function makeForestFloor() {
     setAssets(assets: AssetSettings) {
       appearance = assets;
       const size = assets.mushroomSize / 100;
-      scaleFungi.forEach((scale, index) => scale(index % 2 === 0 ? size * assets.mushroomCap / 100 : size, size));
-      scaleReeds(assets.reedWidth / 100, assets.reedHeight / 100);
+      fungiPatches.forEach((patch, index) => patch.scale(index % 2 === 0 ? size * assets.mushroomCap / 100 : size, size));
+      reedPatch.scale(assets.reedWidth / 100, assets.reedHeight / 100);
       reedMaterial.color.set(assets.reedTint);
       updateReedCount();
-      scaleLitter(assets.litterSize / 100);
-      leafMesh.count = Math.round(litter.length * assets.litterDensity / 100);
+      litterPatch.scale(assets.litterSize / 100);
+      litterPatch.setCount(Math.min(litter.length, Math.round(litter.length * assets.litterDensity / 100)));
       litterMaterial.color.set(assets.litterTint);
       capMaterial.color.set(assets.mushroomTint);
     },
@@ -225,11 +231,12 @@ export function makeForestFloor() {
         const threshold = autumn ? .09 + density * .91 : .05 + density * .63;
         const firstHidden = entries.findIndex(detail => detail.rank > threshold);
         const count = firstHidden < 0 ? entries.length : firstHidden;
-        fungi[i * 2].count = fungi[i * 2 + 1].count = count;
+        fungiPatches[i * 2].setCount(count);
+        fungiPatches[i * 2 + 1].setCount(count);
       }
       reedsFromLandscape = .53 + density * .47;
       updateReedCount();
-      leafMesh.visible = autumn;
+      litterPatch.setVisible(autumn);
     },
   };
 }

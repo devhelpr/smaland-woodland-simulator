@@ -1,11 +1,11 @@
-import { Box2, MathUtils, Vector2, type Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import type { Vector3, WebGLProgramParametersWithUniforms } from 'three';
 
+// The kernel selects instances with the same distances, in kernel/src/cull.rs.
 // The range stores the start and end of the blend and an optional maximum draw distance.
 export type Lod = { range: Vector3; detailed: boolean; heightScaled?: boolean; outer?: Vector3 };
 
 const referenceTreeHeight = 14;
-const maximumTreeScale = 1.42;
-export const treeLodScale = (height: number) => MathUtils.clamp(height / referenceTreeHeight, .56, maximumTreeScale);
+export const maximumTreeScale = 1.42;
 
 export function applyVegetationLod(shader: WebGLProgramParametersWithUniforms, { range, detailed, heightScaled, outer }: Lod) {
   // The same screen-space sample selects both representations wherever their silhouettes overlap.
@@ -48,12 +48,4 @@ export function applyVegetationLod(shader: WebGLProgramParametersWithUniforms, {
         ${outer ? '|| lodSample < smoothstep(lodOuter.x, lodOuter.y, vVegetationDistance)' : ''}) discard;
       #include <alphahash_fragment>
     `);
-}
-
-export function makeLodVisibility(entries: readonly { x: number; z: number }[], range: Vector3, heightScaled = false) {
-  const bounds = new Box2(), point = new Vector2();
-  for (const { x, z } of entries) bounds.expandByPoint(point.set(x, z));
-  // World batches are refreshed after the player has moved 2.6 metres.
-  return (x: number, z: number, detailed: boolean) => !bounds.isEmpty()
-    && bounds.distanceToPoint(point.set(x, z)) < (detailed ? Math.min(range.y, range.z || Infinity) * (heightScaled ? maximumTreeScale : 1) : range.z) + 3;
 }

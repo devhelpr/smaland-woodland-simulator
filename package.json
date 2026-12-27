@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:kernel": "sh kernel/build.sh",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "three": "0.183.2",
-    "simplex-noise": "4.0.3"
+    "three": "0.183.2"
   },
   "devDependencies": {
     "@types/three": "0.183.1",

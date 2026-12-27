@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { store } from '../kernel/kernel';
 import { heightAt, moisture, noise, waterRatio, WORLD_SIZE } from '../world/terrain';
 
 const halfWorld = WORLD_SIZE / 2;
@@ -61,6 +62,8 @@ export function makeHabitat(crowns: readonly Crown[]) {
   const uv = new THREE.Vector2(1 / (size * spacing), (halfWorld / spacing + .5) / size);
   return {
     texture, uv,
+    /** Arguments for `configure_habitat`: the kernel samples its own copy when it sows plants. */
+    kernelMap: [store(data), size, spacing, halfWorld] as const,
     sample(x: number, z: number) {
       const gx = clamp((x + halfWorld) / spacing, 0, size - 1);
       const gz = clamp((z + halfWorld) / spacing, 0, size - 1);

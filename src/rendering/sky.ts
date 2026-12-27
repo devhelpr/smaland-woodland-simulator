@@ -254,7 +254,7 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
       uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
       if (uniforms.night.value) return false;
       // Wind moves the volumetric layer in meters.
-      return clouds.update(delta * wind * cloudDrift * 17, delta * wind * cloudDrift * 6);
+      return clouds.update(delta * wind * cloudDrift * 17, delta * wind * cloudDrift * 6, delta);
     },
   };
 }

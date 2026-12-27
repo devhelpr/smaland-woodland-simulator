@@ -93,6 +93,9 @@ const waterShader = {
   `,
 };
 
+/** Longest reuse of a reflection while the camera moves. Independent of the display's refresh rate. */
+const reuseSeconds = 1 / 45;
+
 export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3, sunTint: THREE.Color, includeRiver = false) {
   const lakePlane = new THREE.PlaneGeometry(lake.radiusX * 2.42, lake.radiusZ * 2.42);
   let geometry: THREE.BufferGeometry = lakePlane;
@@ -127,7 +130,6 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
   const lastOrientation = new THREE.Quaternion();
   let lastRender = -Infinity;
 
-  let skipped = false;
   let prepared = false;
 
   function updateReflection(...args: Parameters<typeof renderReflection>) {
@@ -136,12 +138,8 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
     const distanceSquared = lastPosition.distanceToSquared(camera.position);
     const angle = lastOrientation.angleTo(camera.quaternion);
     if (distanceSquared <= .0025 && angle <= .006 && now - lastRender < .09) return;
-    // The texture matrix keeps the previous image in place on the water, so a small move can reuse it once.
-    if (!skipped && lastRender > -Infinity && distanceSquared < .01 && angle < .03) {
-      skipped = true;
-      return;
-    }
-    skipped = false;
+    // The texture matrix keeps the previous image in place on the water, so small moves can reuse it for a few frames.
+    if (now - lastRender < reuseSeconds && distanceSquared < .02 && angle < .045) return;
     renderReflection.apply(surface, args);
     lastPosition.copy(camera.position);
     lastOrientation.copy(camera.quaternion);
@@ -155,12 +153,16 @@ export function makeLake(settings: MaterialSettings, sunDirection: THREE.Vector3
 
   const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
 
+  function inView(camera: THREE.PerspectiveCamera) {
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    return frustum.setFromProjectionMatrix(viewProjection).intersectsObject(surface);
+  }
+
   return {
-    surface,
+    surface, inView,
     /** Renders the mirror image ahead of the main pass. Switching targets inside that pass is slow on tiled GPUs. */
     prepareReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      prepared = frustum.setFromProjectionMatrix(viewProjection).intersectsObject(surface);
+      prepared = inView(camera);
       if (prepared) updateReflection(renderer, scene, camera, surface.geometry, material, new THREE.Group());
     },
     invalidateReflection() { lastRender = -Infinity; },

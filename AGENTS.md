@@ -5,6 +5,7 @@ This is a first-person woodland walk and adventure set in a seeded, 456 × 456 m
 ## Development
 
 - Run `npm ci` to install dependencies, `npm run dev` for local development, and `npm run build` for type checking and the production build.
+- `src/kernel/forest-kernel.wasm` is compiled from the Rust code in `kernel/` and is checked in, so the app builds without Rust. After changing `kernel/src/`, run `npm run build:kernel` (needs the `wasm32-unknown-unknown` target) and commit the new binary.
 - Preserve seeded layouts and keyboard, mouse, and touch controls unless the task changes them. Keep player-facing copy available in English and Dutch, with English as the default.
 - Preserve compatibility with saved asset sets and imported JSON recipes. Keep texture credits in the README when changing assets.
 - When using a whitepaper or other research publication for the simulator, add its original title, all authors, publication year, source link, and a short description of its contribution to the in-game Credits dialog in `index.html`. Localize the contribution in English and Dutch.
@@ -20,6 +21,7 @@ This is a first-person woodland walk and adventure set in a seeded, 456 × 456 m
 | --- | --- | --- |
 | `src/world/` | World assembly, terrain, waterways, landmarks, and traversal geometry | [World](.agents/world.md) |
 | `src/vegetation/` | Seeded placement, procedural plants, instancing, and detail levels | [Vegetation](.agents/vegetation.md) |
+| `kernel/`, `src/kernel/` | WebAssembly kernel for terrain queries, seeded sowing, and instance culling, with its TypeScript interface | [World](.agents/world.md) and [Vegetation](.agents/vegetation.md) |
 | `src/rendering/` | Renderer, lighting, atmosphere, water shaders, and quality settings | [Rendering](.agents/rendering.md) |
 | `src/gameplay/` | Input, movement, minimap, and adventure mode | [Gameplay](.agents/gameplay.md) |
 | `src/assets/` | Live editing, model previews, saved sets, and JSON recipes | [Asset editor](.agents/asset-editor.md) |

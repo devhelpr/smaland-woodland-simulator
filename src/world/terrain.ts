@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import type { Habitat } from '../vegetation/habitat';
-import { createNoise2D } from 'simplex-noise';
+import { floats, kernel, loadKernel, readBed, store } from '../kernel/kernel';
+import { smallestVisible, type InstanceCulling, type InstanceSource } from '../vegetation/instance-culling';
 import { dock } from './landmarks';
 import { packRoughness } from '../rendering/surface-maps';
 
@@ -22,9 +23,7 @@ export function randomFrom(seed: number) {
   };
 }
 
-export const noise = createNoise2D(randomFrom(1268));
-
-// CPU queries and GLSL evaluate the same shape parameters in their own execution paths.
+// The WebAssembly kernel and GLSL evaluate the same shape parameters in their own execution paths.
 type Wave = readonly [amplitude: number, frequency: number];
 const wave = (value: number, [amplitude, frequency]: Wave, phase = 0) =>
   amplitude * Math.sin(value * frequency + phase);
@@ -49,14 +48,12 @@ const river = {
   baseWidth: 1.65, widthA: [.42, .27], widthB: [.24, .61], widthC: [.11, 1.23],
   sideB: 1.35, sideC: -.8, depth: 1.35, shallow: .24, deep: .76,
 } as const;
-const riverBend = (x: number) => THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), river.bendStart, river.bendEnd);
+// The small lakes sit on the center line of the river.
 const riverZ = (x: number) => {
   const dx = x - bridge.x;
-  return bridge.z + riverBend(x) * (wave(dx, river.centerA) + wave(dx, river.centerB));
+  return bridge.z + THREE.MathUtils.smoothstep(Math.abs(dx), river.bendStart, river.bendEnd)
+    * (wave(dx, river.centerA) + wave(dx, river.centerB));
 };
-const riverHalfWidth = (x: number, side: number) => river.baseWidth + riverBend(x) * (
-  wave(x, river.widthA) + wave(x, river.widthB, side * river.sideB) + wave(x, river.widthC, side * river.sideC)
-);
 const smallLakes = [
   { x: westLakeX, z: riverZ(westLakeX), radiusX: 8.2, radiusZ: 6.0 },
   { x: eastLakeX, z: riverZ(eastLakeX), radiusX: 10.6, radiusZ: 7.2 },
@@ -75,7 +72,7 @@ const tracks: Point[][] = [
 const segments = tracks.flatMap(track => track.slice(1).map(([endX,endZ], i) => {
   const [x,z] = track[i];
   const dx = endX-x, dz = endZ-z;
-  return { x, z, dx, dz, lengthSquared: dx*dx + dz*dz };
+  return { x, z, dx, dz };
 }));
 
 const hills = [
@@ -84,17 +81,6 @@ const hills = [
   [-132, -144, 33, 63, 47], [99, 127, 23, 44, 58],
   [164, 18, 24, 42, 53], [-180, 142, 29, 44, 54],
 ];
-
-export function pathDistance(x: number, z: number) {
-  const main = Math.abs(x - pathX(z));
-  let branchSquared = Infinity;
-  for (const segment of segments) {
-    const localX = x - segment.x, localZ = z - segment.z;
-    const along = THREE.MathUtils.clamp((localX * segment.dx + localZ * segment.dz) / segment.lengthSquared, 0, 1);
-    branchSquared = Math.min(branchSquared, (localX - segment.dx*along)**2 + (localZ - segment.dz*along)**2);
-  }
-  return Math.min(main, Math.sqrt(branchSquared) + trail.branchOffset);
-}
 
 const trailGLSL = `${glslWave(`(p.y - ${glslFloat(trail.shift)})`, trail.localA)} + ${glslWave('p.y', trail.localB)}
   + smoothstep(${glslFloat(trail.outerStart)}, ${glslFloat(trail.outerEnd)}, abs(p.y))
@@ -109,35 +95,50 @@ const basinWaves = [
   [[.097, 3], .4], [[.065, 5], -1.7], [[.023, 8], .6], [[.024, 13], -1.1], [[.013, 21], 2.4],
 ] as const;
 
-function basinRatio(x: number, z: number, basin: typeof smallLakes[number]) {
-  const nx = (x - basin.x) / basin.radiusX, nz = (z - basin.z) / basin.radiusZ;
-  const radius = Math.hypot(nx, nz);
-  if (radius > basinFadeEnd) return radius;
-  const angle = Math.atan2(nz, nx);
-  let outline = 1;
-  for (const [shape, phase] of basinWaves) outline += wave(angle, shape, phase);
-  return radius / THREE.MathUtils.lerp(outline, 1, THREE.MathUtils.smoothstep(radius, basinFadeStart, basinFadeEnd));
-}
-
-export const lakeRatio = (x: number, z: number) => basinRatio(x, z, lake);
-
-function riverShore(x: number, z: number, inMeters = false) {
-  if (x < riverBounds.left || x > riverBounds.right || z < riverBounds.north || z > riverBounds.south) return Infinity;
-  let channel = Infinity;
-  if (x >= westLakeX && x <= eastLakeX) {
-    const centerOffset = z - riverZ(x);
-    const width = riverHalfWidth(x, Math.sign(centerOffset));
-    const offset = Math.abs(centerOffset);
-    channel = inMeters ? offset - width : offset / width;
+/** Shuffled gradient indices for the noise, stored twice so lookups need no wrapping. */
+function noisePermutation(random: () => number) {
+  const table = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) table[i] = i;
+  for (let i = 0; i < 255; i++) {
+    const other = i + ~~(random() * (256 - i));
+    [table[i], table[other]] = [table[other], table[i]];
   }
-  const [west, east] = smallLakes;
-  const westRatio = basinRatio(x, z, west), eastRatio = basinRatio(x, z, east);
-  return inMeters
-    ? Math.min(channel, (westRatio - 1) * west.radiusZ, (eastRatio - 1) * east.radiusZ)
-    : Math.min(channel, westRatio, eastRatio);
+  table.copyWithin(256, 0, 256);
+  return table;
 }
 
-export const waterRatio = (x: number, z: number) => Math.min(lakeRatio(x, z), riverShore(x, z));
+/** Loads the kernel and passes it the landscape. The queries below work once this resolves. */
+export async function prepareTerrain() {
+  await loadKernel();
+  const permutation = store(noisePermutation(randomFrom(1268)));
+  const trailValues = [trail.shift, ...trail.localA, ...trail.localB, trail.outerStart, trail.outerEnd,
+    ...trail.outerA, ...trail.outerB, trail.branchOffset];
+  const basin = ({ x, z, radiusX, radiusZ }: typeof smallLakes[number]) => [x, z, radiusX, radiusZ];
+  // The order matches `configure_land` in kernel/src/land.rs.
+  const landValues = [
+    bridge.x, bridge.z, river.bendStart, river.bendEnd, ...river.centerA, ...river.centerB, river.baseWidth,
+    ...river.widthA, ...river.widthB, ...river.widthC, river.sideB, river.sideC, river.depth, river.shallow, river.deep,
+    riverBounds.left, riverBounds.right, riverBounds.north, riverBounds.south,
+    ...basin(lake), lake.level, lake.depth, ...smallLakes.flatMap(basin),
+    basinFadeStart, basinFadeEnd, ...basinWaves.flat(2),
+    segments.length, ...segments.flatMap(({ x, z, dx, dz }) => [x, z, dx, dz]),
+    hills.length, ...hills.flat(),
+  ];
+  const trailBlock = store(new Float64Array(trailValues)), landBlock = store(new Float64Array(landValues));
+  kernel.configure_trail(permutation, trailBlock, trailValues.length);
+  kernel.configure_land(landBlock, landValues.length);
+  kernel.release(permutation, 512);
+  kernel.release(trailBlock, trailValues.length * 8);
+  kernel.release(landBlock, landValues.length * 8);
+}
+
+export const noise = (x: number, y: number) => kernel.noise(x, y);
+/** Distance to the center line of the nearest trail. */
+export const pathDistance = (x: number, z: number) => kernel.path_distance(x, z);
+export const lakeRatio = (x: number, z: number) => kernel.lake_ratio(x, z);
+/** Position relative to the shoreline: below one in the water, above one on land. */
+export const waterRatio = (x: number, z: number) => kernel.water_ratio(x, z);
+export const heightAt = (x: number, z: number) => kernel.height_at(x, z);
 const basinGLSL = (basin: typeof smallLakes[number]) =>
   `basinRatio(point, vec2(${basin.x.toFixed(6)}, ${basin.z.toFixed(6)}), vec2(${basin.radiusX.toFixed(1)}, ${basin.radiusZ.toFixed(1)}))`;
 
@@ -178,44 +179,6 @@ float waterDepth(vec2 point) {
 `;
 export const moisture = (x: number, z: number) => noise(x * .044 + 18, z * .044 + 2) * .5 + .5;
 export const opening = (x: number, z: number) => 1 - THREE.MathUtils.smoothstep(waterRatio(x, z), 1.04, 1.52);
-
-export function heightAt(x: number, z: number) {
-  const warp = noise(x * .031, z * .031) * 5;
-  const broad = noise((x + warp) * .012, (z - warp) * .012) * 2.35;
-  const rolling = noise(x * .063 + 8, z * .063) * .72;
-  const micro = noise(x * .23, z * .23) * .23 + noise(x * .59, z * .59) * .048;
-  const trailDistance = pathDistance(x, z);
-  const edge = THREE.MathUtils.smoothstep(trailDistance, .6, 2.6);
-  let upland = noise(x*.018 + 6, z*.018 - 11) * 4.8 * THREE.MathUtils.smoothstep(Math.hypot(x,z), 56, 112);
-  for (const [cx,cz,rise,rx,rz] of hills) {
-    const slope = ((x - cx) / rx)**2 + ((z - cz) / rz)**2;
-    if (slope < 5) upland += rise * Math.exp(-slope * 1.55) * (1 - THREE.MathUtils.smoothstep(slope, 3.8, 5));
-  }
-  const ground = broad + rolling + upland + micro * (.15 + edge * .85) - .13 * (1 - edge);
-  const bankDistance = riverShore(x, z, true);
-  if (bankDistance < 0) {
-    const channel = 1 - riverShore(x, z);
-    return lake.level - channel * (river.shallow + river.deep * channel) * river.depth;
-  }
-  if (bankDistance < 19) {
-    const approach = (1 - THREE.MathUtils.smoothstep(trailDistance, 1.05, 2.2))
-      * (1 - THREE.MathUtils.smoothstep(Math.abs(z - bridge.z), 3.4, 8))
-      * (1 - THREE.MathUtils.smoothstep(Math.abs(x - bridge.x), 2.5, 4));
-    // Low ground blends out across a wider floodplain to keep the waterline from sitting on a narrow ridge.
-    const floodplain = 8 + 8 * THREE.MathUtils.smoothstep(lake.level - ground, 0, 1.5)
-      + noise(x * .09 + 2, z * .09) * 2.5;
-    const rise = THREE.MathUtils.clamp((ground - lake.level) / floodplain, .035, .25);
-    const naturalBank = THREE.MathUtils.lerp(lake.level + bankDistance * rise, ground,
-      THREE.MathUtils.smoothstep(bankDistance, .45, floodplain));
-    const trailBank = lake.level + .27 * THREE.MathUtils.smoothstep(bankDistance, 0, 1.08);
-    if (approach > 0 || bankDistance < floodplain) return THREE.MathUtils.lerp(naturalBank, trailBank, approach);
-  }
-  if (Math.abs(x-lake.x) > lake.radiusX*1.73 || Math.abs(z-lake.z) > lake.radiusZ*1.73) return ground;
-  const shore = lakeRatio(x, z);
-  if (shore > 1.39) return ground;
-  const basin = lake.level + (shore - 1) * (shore < 1 ? lake.depth : 4.1);
-  return THREE.MathUtils.lerp(basin, ground, THREE.MathUtils.smoothstep(shore, 1.03, 1.39));
-}
 
 export interface MaterialSettings {
   moss: { value: number };
@@ -331,10 +294,13 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
           vec2 delta = local - dir * clamp(dot(local,dir) / dot(dir,dir),0.0,1.0);
           return dot(delta,delta);
         }
+        // Level ground only needs the projection from above. Explicit gradients keep mipmaps valid inside the branches.
         vec3 blendTex(sampler2D tex, vec3 p, vec3 weights) {
-          return texture2D(tex, p.zy).rgb * weights.x
-               + texture2D(tex, p.xz).rgb * weights.y
-               + texture2D(tex, p.xy).rgb * weights.z;
+          vec3 dx = dFdx(p), dy = dFdy(p);
+          vec3 sum = texture2D(tex, p.xz).rgb * weights.y;
+          if (weights.x > 0.0) sum += textureGrad(tex, p.zy, dx.zy, dy.zy).rgb * weights.x;
+          if (weights.z > 0.0) sum += textureGrad(tex, p.xy, dx.xy, dy.xy).rgb * weights.z;
+          return sum;
         }
         // Andersson §5.2.3: overlay adds texture to the transition and preserves fully covered areas.
         float detailMask(float base, float detail, float strength) {
@@ -346,6 +312,8 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         vec2 p = vForestWorld.xz;
         vec3 n = normalize(vForestNormal);
         vec3 weights = pow(abs(n), vec3(6.0));
+        // Drop shares below two percent, without a visible step.
+        weights = max(weights / dot(weights, vec3(1.0)) - .02, 0.0);
         weights /= dot(weights, vec3(1.0));
         vec4 habitat = texture2D(habitatMap, p * habitatUV.x + habitatUV.y);
         float damp = habitat.r;
@@ -378,9 +346,16 @@ export function terrainMaterial(settings: MaterialSettings, floor: SurfaceMaps, 
         float cover = detailMask(mossBase, mossDetail, .83)
           * (1.0-packed) * (1.0-verge*.56) * smoothstep(0.0, .25, mossCover);
         cover *= 1.0 - wetBank * (.65 + bankTexture*.28);
-        vec3 rock = blendTex(stoneTex, vForestWorld*.5, weights);
+        vec3 rockPoint = vForestWorld * .5;
+        vec3 rockDx = dFdx(rockPoint), rockDy = dFdy(rockPoint);
+        vec3 rock = vec3(0.0);
         float stone = smoothstep(.14,.49,1.0-n.y) * smoothstep(.32,.66,mossPattern);
-        stone = detailMask(stone, smoothstep(.11, .33, dot(rock, luma)), .7);
+        if (stone > 0.0) {
+          rock = textureGrad(stoneTex, rockPoint.zy, rockDx.zy, rockDy.zy).rgb * weights.x
+            + textureGrad(stoneTex, rockPoint.xz, rockDx.xz, rockDy.xz).rgb * weights.y
+            + textureGrad(stoneTex, rockPoint.xy, rockDx.xy, rockDy.xy).rgb * weights.z;
+          stone = detailMask(stone, smoothstep(.11, .33, dot(rock, luma)), .7);
+        }
 
         // The two-meter scan covers the tread. Its height breaks up the blend along the verges.
         float gravelCover = (1.0 - smoothstep(.86, 1.52, edge))
@@ -547,21 +522,19 @@ function pebbleGeometry(seed: number, detail: number) {
   return geometry;
 }
 
-export function makeTerrain(material: THREE.Material, rock: SurfaceMaps, snow: MaterialSettings['snow']) {
+export function makeTerrain(material: THREE.Material, rock: SurfaceMaps, snow: MaterialSettings['snow'], culling: InstanceCulling) {
   const group = new THREE.Group();
   const chunkSize = 24;
   const half = WORLD_SIZE / 2;
   const chunks = new Map<string, {
     ground: THREE.Mesh<THREE.PlaneGeometry>;
-    gravel?: THREE.InstancedMesh[];
-    fineGravel?: THREE.InstancedMesh[];
+    gravel?: InstanceSource[];
+    fineGravel?: InstanceSource[];
   }>();
   const indexOf = (value: number) => Math.floor((value + half) / chunkSize);
   const distance = 153;
   const gravelDistance = 56;
   const fineGravelDistance = 36;
-  const pebbleShapes = [107, 419, 863].map(seed => pebbleGeometry(seed, 2));
-  const gritShapes = [pebbleGeometry(1201, 0)];
   const pebbleMaterial = new THREE.MeshStandardMaterial({
     map: rock.color, normalMap: rock.normal, normalScale: new THREE.Vector2(.72, .72),
     roughnessMap: rock.roughness, roughness: 1, vertexColors: true,
@@ -590,74 +563,34 @@ export function makeTerrain(material: THREE.Material, rock: SurfaceMaps, snow: M
         normal = normalize(mix(normal, nonPerturbedNormal, snowCap * .82));
       `);
   };
-  const pebbleColors = ['#e1e2df', '#f7eed8', '#cedadd', '#bfc3c0', '#f5f3ed'].map(color => new THREE.Color(color));
-  const gritColors = ['#d3d4d1', '#e4dbcd', '#eee9e5', '#c6cbd0', '#f2efe7'].map(color => new THREE.Color(color));
-  const pose = new THREE.Object3D();
-  const up = new THREE.Vector3(0, 1, 0);
-  const groundNormal = new THREE.Vector3();
-  const tilt = new THREE.Euler(0, 0, 0, 'YXZ');
-  const stoneRotation = new THREE.Quaternion();
+  const palette = (colors: string[]) => ({
+    pointer: store(new Float32Array(colors.flatMap(color => new THREE.Color(color).toArray()))), tones: colors.length,
+  });
+  const pebbleColors = palette(['#e1e2df', '#f7eed8', '#cedadd', '#bfc3c0', '#f5f3ed']);
+  const gritColors = palette(['#d3d4d1', '#e4dbcd', '#eee9e5', '#c6cbd0', '#f2efe7']);
+  // Lighter meshes take over once the difference in outline is less than half a pixel.
+  const pebbleLevels = [[2, 9, Infinity], [1, 2.5, 9], [0, smallestVisible, 2.5]] as const;
+  const stoneModel = (seed: number, detail: number, pixels: readonly [number, number]) => culling.addModel({
+    geometry: pebbleGeometry(seed, detail), material: pebbleMaterial, metric: 'pixels', range: () => pixels, parent: group,
+  });
+  const pebbleModels = [107, 419, 863].map(seed => pebbleLevels.map(([detail, from, to]) => stoneModel(seed, detail, [from, to])));
+  const gritModels = [[stoneModel(1201, 0, [smallestVisible, Infinity])]];
+  // Kernel buffers for one chunk at the finest resolution.
+  const positionBlock = kernel.allocate(49 * 49 * 12), normalBlock = kernel.allocate(49 * 49 * 12);
 
   function makeGravel(x: number, z: number, ground: THREE.Mesh<THREE.PlaneGeometry>, fine = false) {
     // A conservative bound avoids sampling chunks well away from every trail.
     if (pathDistance(ground.position.x, ground.position.z) > 30) return [];
-    const rng = randomFrom(82037 + indexOf(x) * 31469 + indexOf(z) * 27487 + (fine ? 2549 : 0));
-    const pebbles: { x: number; z: number; size: number }[] = [];
-    const cells = fine ? 132 : 60;
-    const trailLimit = fine ? 1.17 : 1.63;
-    const spacing = chunkSize / cells;
-    for (let row = 0; row < cells; row++) {
-      for (let col = 0; col < cells; col++) {
-        const px = (col + rng()) * spacing, pz = (row + rng()) * spacing;
-        const trail = pathDistance(x + px, z + pz);
-        if (trail > trailLimit) continue;
-        const patch = noise((x + px) * .76, (z + pz) * .76 + 9);
-        const shoulder = THREE.MathUtils.smoothstep(trail, .25, .92)
-          * (1 - THREE.MathUtils.smoothstep(trail, 1.18, 1.63));
-        const density = fine
-          ? (.58 + patch * .29) * (1 - THREE.MathUtils.smoothstep(trail, .48, trailLimit))
-          : .17 + patch * .17 + shoulder * .42;
-        if (rng() > density || waterRatio(x + px, z + pz) < 1.02) continue;
-        const size = fine ? .008 + rng() ** 2.5 * .034 : .013 + rng() ** 2.8 * .058;
-        pebbles.push({ x: px, z: pz, size });
-      }
-    }
-    const shapes = fine ? gritShapes : pebbleShapes;
-    const batches = shapes.slice(0, pebbles.length).map((shape, variant) => {
-      const mesh = new THREE.InstancedMesh(shape, pebbleMaterial, Math.ceil((pebbles.length - variant) / shapes.length));
-      mesh.receiveShadow = true;
-      return mesh;
+    const seed = 82037 + indexOf(x) * 31469 + indexOf(z) * 27487 + (fine ? 2549 : 0);
+    const { attributes: { position }, parameters: { widthSegments } } = ground.geometry;
+    floats(positionBlock, position.array.length).set(position.array);
+    const models = fine ? gritModels : pebbleModels;
+    const { pointer, tones } = fine ? gritColors : pebbleColors;
+    kernel.sow_gravel(x, z, chunkSize, seed, fine, models.length, positionBlock, widthSegments, pointer, tones);
+    return models.flatMap((levels, shape) => {
+      const { matrices, colors } = readBed(shape);
+      return matrices.length ? [culling.addSource(matrices, colors, levels)] : [];
     });
-    const colors = fine ? gritColors : pebbleColors;
-    const { position } = ground.geometry.attributes;
-    const resolution = ground.geometry.parameters.widthSegments;
-    const step = chunkSize / resolution;
-    const stride = resolution + 1;
-    for (const [i, detail] of pebbles.entries()) {
-      const gx = detail.x / step, gz = detail.z / step;
-      const col = Math.floor(gx), row = Math.floor(gz);
-      const u = gx - col, v = gz - row;
-      const nw = row * stride + col, sw = nw + stride;
-      const ne = nw + 1, se = sw + 1;
-      // Seat each stone in the rendered triangle and follow its slope at stitched edges.
-      const nwY = position.getY(nw), neY = position.getY(ne);
-      const swY = position.getY(sw), seY = position.getY(se);
-      const upper = u + v <= 1;
-      const dx = upper ? neY - nwY : seY - swY;
-      const dz = upper ? swY - nwY : seY - neY;
-      const height = upper ? nwY + u * dx + v * dz : seY - (1 - u) * dx - (1 - v) * dz;
-      groundNormal.set(-dx, step, -dz).normalize();
-      pose.position.set(x + detail.x, height - detail.size * .045, z + detail.z);
-      tilt.set((rng() - .5) * .36, rng() * Math.PI * 2, (rng() - .5) * .36);
-      pose.quaternion.setFromUnitVectors(up, groundNormal).multiply(stoneRotation.setFromEuler(tilt));
-      pose.scale.set(detail.size, detail.size * (.26 + rng() * .26), detail.size * (.51 + rng() * .43));
-      pose.updateMatrix();
-      const mesh = batches[i % shapes.length];
-      const instance = Math.floor(i / shapes.length);
-      mesh.setMatrixAt(instance, pose.matrix);
-      mesh.setColorAt(instance, colors[Math.floor(rng() * colors.length)]);
-    }
-    return batches;
   }
 
   function createChunk(x: number, z: number) {
@@ -667,70 +600,72 @@ export function makeTerrain(material: THREE.Material, rock: SurfaceMaps, snow: M
     const fine = Math.hypot(centerX, centerZ + 10) < 66 || nearRiver;
     const resolution = fine ? 48 : 24;
     const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, resolution, resolution);
-    geometry.rotateX(-Math.PI / 2);
     const { position, normal } = geometry.attributes;
-    for (let i = 0; i < position.count; i++) {
-      const px = centerX + position.getX(i);
-      const pz = centerZ + position.getZ(i);
-      let y = heightAt(px, pz);
-      if (fine) {
-        const row = Math.floor(i / (resolution + 1)), col = i % (resolution + 1);
-        // Match the one-meter edge samples even when the neighboring tile is coarser.
-        if ((row === 0 || row === resolution) && col % 2) y = (heightAt(px - .5, pz) + heightAt(px + .5, pz)) * .5;
-        if ((col === 0 || col === resolution) && row % 2) y = (heightAt(px, pz - .5) + heightAt(px, pz + .5)) * .5;
-      }
-      position.setY(i, y);
-      const dx = (heightAt(px + .16, pz) - heightAt(px - .16, pz)) / .32;
-      const dz = (heightAt(px, pz + .16) - heightAt(px, pz - .16)) / .32;
-      const length = Math.hypot(dx, 1, dz);
-      normal.setXYZ(i, -dx / length, 1 / length, -dz / length);
-    }
+    kernel.fill_chunk(centerX, centerZ, chunkSize, resolution, fine, positionBlock, normalBlock);
+    position.array.set(floats(positionBlock, position.array.length));
+    normal.array.set(floats(normalBlock, normal.array.length));
     const ground = new THREE.Mesh(geometry, material);
     ground.position.set(centerX, 0, centerZ);
     ground.receiveShadow = true;
     return ground;
   }
 
+  /** Chunk parts to build, nearest first. */
+  let queue: { distance: number; build: () => void }[] = [];
+  const last = { x: Infinity, z: Infinity };
+
   function update(px: number, pz: number) {
     for (const [key, { ground, gravel, fineGravel }] of chunks) {
       const range = Math.hypot(ground.position.x - px, ground.position.z - pz);
-      if (range <= distance + chunkSize * 1.8) {
-        for (const batch of gravel ?? []) batch.visible = range <= gravelDistance;
-        for (const batch of fineGravel ?? []) batch.visible = range <= fineGravelDistance;
-        continue;
-      }
+      for (const patch of gravel ?? []) patch.setVisible(range <= gravelDistance);
+      for (const patch of fineGravel ?? []) patch.setVisible(range <= fineGravelDistance);
+      if (range <= distance + chunkSize * 1.8) continue;
       group.remove(ground);
       ground.geometry.dispose();
-      for (const batch of [...(gravel ?? []), ...(fineGravel ?? [])]) {
-        group.remove(batch);
-        batch.dispose();
-      }
+      for (const patch of [...(gravel ?? []), ...(fineGravel ?? [])]) patch.dispose();
       chunks.delete(key);
     }
+    queue = [];
     const maxIndex = WORLD_SIZE / chunkSize - 1;
     for (let iz = Math.max(0,indexOf(pz-distance)); iz <= Math.min(maxIndex,indexOf(pz+distance)); iz++) {
       for (let ix = Math.max(0,indexOf(px-distance)); ix <= Math.min(maxIndex,indexOf(px+distance)); ix++) {
         const x = ix*chunkSize-half, z = iz*chunkSize-half, key = `${ix},${iz}`;
         const range = Math.hypot(x + chunkSize*.5 - px, z + chunkSize*.5 - pz);
         if (range > distance) continue;
-        let chunk = chunks.get(key);
+        const chunk = chunks.get(key);
         if (!chunk) {
-          chunk = { ground: createChunk(x,z) };
-          chunks.set(key, chunk);
-          group.add(chunk.ground);
+          queue.push({ distance: range, build() {
+            const ground = createChunk(x, z);
+            chunks.set(key, { ground });
+            group.add(ground);
+          } });
         }
-        if (range <= gravelDistance && chunk.gravel === undefined) {
-          chunk.gravel = makeGravel(x, z, chunk.ground);
-          for (const batch of chunk.gravel) group.add(batch);
+        if (range <= gravelDistance && !chunk?.gravel) {
+          queue.push({ distance: range + .01, build() {
+            const built = chunks.get(key)!;
+            built.gravel = makeGravel(x, z, built.ground);
+          } });
         }
-        if (range <= fineGravelDistance && chunk.fineGravel === undefined) {
-          chunk.fineGravel = makeGravel(x, z, chunk.ground, true);
-          for (const batch of chunk.fineGravel) group.add(batch);
+        if (range <= fineGravelDistance && !chunk?.fineGravel) {
+          queue.push({ distance: range + .02, build() {
+            const built = chunks.get(key)!;
+            built.fineGravel = makeGravel(x, z, built.ground, true);
+          } });
         }
       }
     }
+    queue.sort((a, b) => a.distance - b.distance);
+    // Fill the whole surroundings at once after a jump. On foot, `stream` spreads the work over the next frames.
+    if (Math.hypot(px - last.x, pz - last.z) > 20) for (const { build } of queue.splice(0)) build();
+    last.x = px;
+    last.z = pz;
   }
-  return { group, update };
+
+  return {
+    group, update,
+    /** Builds at most one queued part. Call once per frame. */
+    stream() { queue.shift()?.build(); },
+  };
 }
 
 export function surfaceTexture(kind: 'floor' | 'rock' | 'moss') {
