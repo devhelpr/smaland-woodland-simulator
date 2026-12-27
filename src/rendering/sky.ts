@@ -4,6 +4,7 @@ import { surfaceNoiseGLSL } from '../world/terrain';
 import { surfaceOutputGLSL } from './shader-library';
 import { cloudMapGLSL, makeClouds } from './clouds';
 import { auroraDefaults, auroraGLSL, type AuroraTuning } from './aurora';
+import { afterglowDirection, highCloudDefaults, highCloudGLSL, type HighCloudTuning } from './high-clouds';
 import { moonDirection, nightSkyGLSL } from './night-sky';
 import { apparentSolarElevation, calculateSkyCoefficients, sampleSolarRadiance, solarRadius } from './sky-radiance';
 import type { Quality, SkyMode } from './weather';
@@ -23,6 +24,8 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
   const clouds = makeClouds(renderer, sunDirection);
   const cloudTint = new THREE.Color(1, 1, 1);
   let cloudDrift = 1;
+  let mode: SkyMode = 'day';
+  let highClouds: HighCloudTuning = { ...highCloudDefaults };
   let auroraSpeed = auroraDefaults.auroraSpeed / 100;
   const uniforms = {
     ...clouds.uniforms,
@@ -37,6 +40,13 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
     auroraWidth: { value: auroraDefaults.auroraWidth / 100 },
     auroraRays: { value: auroraDefaults.auroraRays / 100 },
     auroraViolet: { value: auroraDefaults.auroraViolet / 100 },
+    showNoctilucent: { value: false },
+    showNacreous: { value: false },
+    highCloudTime: { value: 0 },
+    highCloudBrightness: { value: 1 },
+    noctilucentRipples: { value: highCloudDefaults.noctilucentRipples / 100 },
+    nacreousIridescence: { value: highCloudDefaults.nacreousIridescence / 100 },
+    afterglowDirection: { value: afterglowDirection },
     sunGlow: { value: .5 },
     upperDarkness: { value: .6 },
     horizonWarmth: { value: .4 },
@@ -79,7 +89,6 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
       ${surfaceNoiseGLSL}
       ${auroraGLSL}
       ${cloudMapGLSL}
-      ${nightSkyGLSL}
 
       float cloudNoise(vec2 p) {
         mat2 twist = mat2(.84, -.54, .54, .84);
@@ -92,6 +101,9 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
         }
         return detail;
       }
+
+      ${highCloudGLSL}
+      ${nightSkyGLSL}
 
       vec2 cloudCoordinates(vec3 ray) {
         // Stereographic projection preserves the local proportions of shapes on the sky dome.
@@ -201,15 +213,29 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
     clouds.invalidate();
   }
 
+  function tuneHighClouds() {
+    uniforms.highCloudBrightness.value = (mode === 'nacreous' ? highClouds.nacreousBrightness : highClouds.noctilucentBrightness) / 100;
+    uniforms.noctilucentRipples.value = highClouds.noctilucentRipples / 100;
+    uniforms.nacreousIridescence.value = highClouds.nacreousIridescence / 100;
+  }
+
   return {
     dome,
     /** Omits the solar and lunar disks while the image-based light is captured. */
     setCapture(active: boolean) { uniforms.capture.value = active; },
     solarRadiance: uniforms.solarRadiance.value,
-    setMode(mode: SkyMode) {
+    setMode(next: SkyMode) {
+      mode = next;
       uniforms.night.value = mode !== 'day';
       uniforms.showAurora.value = mode === 'aurora';
-      if (mode !== 'day') uniforms.captureLight.value.set('#a0b6d6').multiplyScalar(.09);
+      uniforms.showNoctilucent.value = mode === 'noctilucent';
+      uniforms.showNacreous.value = mode === 'nacreous';
+      tuneHighClouds();
+      if (mode !== 'day') uniforms.captureLight.value.set('#a0b6d6').multiplyScalar(mode === 'nacreous' ? .22 : .09);
+    },
+    setHighClouds(tuning: HighCloudTuning) {
+      highClouds = tuning;
+      tuneHighClouds();
     },
     setAurora(tuning: AuroraTuning) {
       uniforms.auroraBrightness.value = tuning.auroraBrightness / 100;
@@ -250,6 +276,8 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
     /** Returns true when the clouds have changed enough to refresh reflections and image-based light. */
     update(wind: number, delta: number) {
       if (uniforms.showAurora.value) uniforms.auroraTime.value += delta * auroraSpeed;
+      if (mode === 'noctilucent') uniforms.highCloudTime.value += delta * highClouds.noctilucentSpeed / 100;
+      if (mode === 'nacreous') uniforms.highCloudTime.value += delta * highClouds.nacreousSpeed / 100;
       uniforms.cloudOffset.value.x += delta * wind * cloudDrift * .053;
       uniforms.cloudOffset.value.y += delta * wind * cloudDrift * .019;
       if (uniforms.night.value) return false;

@@ -1,13 +1,19 @@
-import { defaults, defaultColorFilter, weather, type Preset, type Quality, type Setting, type SkyMode } from '../rendering/weather';
+import { defaults, defaultColorFilter, weather, type Preset, type Quality, type NightMode, type Setting, type SkyMode } from '../rendering/weather';
 import { element } from './dom';
 import { translateMarkup, type MessageKey } from './i18n';
 
-const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | 'aurora'; label: MessageKey; min: number; max: number; suffix: string }[] = [
+const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | Exclude<NightMode, 'clearNight'>; label: MessageKey; min: number; max: number; suffix: string }[] = [
   { key: 'auroraBrightness', section: 'aurora', label: 'settingAuroraBrightness', min: 0, max: 150, suffix: '%' },
   { key: 'auroraWidth', section: 'aurora', label: 'settingAuroraWidth', min: 50, max: 150, suffix: '%' },
   { key: 'auroraRays', section: 'aurora', label: 'settingAuroraRays', min: 0, max: 100, suffix: '%' },
   { key: 'auroraViolet', section: 'aurora', label: 'settingAuroraViolet', min: 0, max: 100, suffix: '%' },
   { key: 'auroraSpeed', section: 'aurora', label: 'settingAuroraSpeed', min: 0, max: 200, suffix: '%' },
+  { key: 'noctilucentBrightness', section: 'noctilucent', label: 'settingAuroraBrightness', min: 0, max: 150, suffix: '%' },
+  { key: 'noctilucentRipples', section: 'noctilucent', label: 'settingNoctilucentRipples', min: 0, max: 100, suffix: '%' },
+  { key: 'noctilucentSpeed', section: 'noctilucent', label: 'settingAuroraSpeed', min: 0, max: 200, suffix: '%' },
+  { key: 'nacreousBrightness', section: 'nacreous', label: 'settingAuroraBrightness', min: 0, max: 150, suffix: '%' },
+  { key: 'nacreousIridescence', section: 'nacreous', label: 'settingNacreousIridescence', min: 0, max: 100, suffix: '%' },
+  { key: 'nacreousSpeed', section: 'nacreous', label: 'settingAuroraSpeed', min: 0, max: 200, suffix: '%' },
   { key: 'sun', section: 'sky', label: 'settingSun', min: 0, max: 75, suffix: '°' },
   { key: 'light', section: 'sky', label: 'settingLight', min: 0, max: 100, suffix: '%' },
   { key: 'sunGlow', section: 'sky', label: 'settingSunGlow', min: 0, max: 100, suffix: '%' },
@@ -27,9 +33,11 @@ const fields: { key: Setting; section: 'sky' | 'weather' | 'land' | 'color' | 'a
 export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQualityChange: (quality: Quality) => void,
   onWinterChange: (enabled: boolean) => void) {
   const qualitySelect = element<HTMLSelectElement>('quality');
-  const nightButton = element<HTMLButtonElement>('night-mode');
-  const auroraButton = element<HTMLButtonElement>('aurora-mode');
-  const auroraControls = element('aurora-controls');
+  const nightModes: { mode: NightMode; button: HTMLButtonElement; controls?: HTMLElement }[] = [
+    { mode: 'clearNight', button: element<HTMLButtonElement>('night-mode') },
+    ...(['aurora', 'noctilucent', 'nacreous'] as const).map(mode => (
+      { mode, button: element<HTMLButtonElement>(`${mode}-mode`), controls: element(`${mode}-controls`) })),
+  ];
   const winterButton = element<HTMLButtonElement>('winter-snow');
   const flashlightHint = element('flashlight-hint');
   const flashlightTouch = element('flashlight-touch');
@@ -82,9 +90,10 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
       output.value = `${config[key]}${suffix}`;
     }
     for (const button of presetButtons) button.setAttribute('aria-pressed', String(!nightMode && button.dataset.preset === selectedPreset));
-    nightButton.setAttribute('aria-pressed', String(skyMode === 'clearNight'));
-    auroraButton.setAttribute('aria-pressed', String(skyMode === 'aurora'));
-    auroraControls.hidden = skyMode !== 'aurora';
+    for (const { mode, button, controls } of nightModes) {
+      button.setAttribute('aria-pressed', String(skyMode === mode));
+      if (controls) controls.hidden = skyMode !== mode;
+    }
     flashlightHint.hidden = flashlightTouch.hidden = !nightMode;
   }
   sync();
@@ -95,11 +104,9 @@ export function makeSettingsPanel(onChange: (changed?: Setting) => void, onQuali
     sync();
     onChange();
   }
-  function toggleNight(mode: Exclude<SkyMode, 'day'>) {
-    setSkyMode(skyMode === mode ? 'day' : mode);
+  for (const { mode, button } of nightModes) {
+    button.addEventListener('click', () => setSkyMode(skyMode === mode ? 'day' : mode));
   }
-  nightButton.addEventListener('click', () => toggleNight('clearNight'));
-  auroraButton.addEventListener('click', () => toggleNight('aurora'));
   winterButton.addEventListener('click', () => {
     setWinter(!winter);
     onChange();

@@ -20,6 +20,8 @@ const palettes: Record<EnvironmentTheme, MapPalette> = {
   autumn: { land: [106, 65, 39], trail: [241, 191, 121], water: [48, 86, 118], snow: [216, 189, 169] },
   night: { land: [26, 43, 61], trail: [154, 171, 194], water: [43, 84, 150], snow: [117, 145, 180] },
   aurora: { land: [22, 53, 52], trail: [157, 191, 176], water: [45, 80, 150], snow: [125, 171, 170] },
+  noctilucent: { land: [27, 48, 66], trail: [160, 184, 200], water: [48, 98, 152], snow: [122, 156, 186] },
+  nacreous: { land: [55, 50, 71], trail: [213, 184, 188], water: [78, 88, 146], snow: [172, 162, 190] },
 };
 const snowTrail: RGB = [57, 47, 40];
 const shallowTint: RGB = [39, 29, 28];

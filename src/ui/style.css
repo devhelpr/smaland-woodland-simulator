@@ -54,10 +54,24 @@
   --accent: #a9ead2;
   --accent-hover: #e0fff3;
 }
+#app[data-theme="noctilucent"] {
+  --scene-surface: #13242f;
+  --scene-control: #1f3543;
+  --scene-selected: #2c4b5e;
+  --accent: #a9def5;
+  --accent-hover: #e2f6ff;
+}
+#app[data-theme="nacreous"] {
+  --scene-surface: #28223a;
+  --scene-control: #372f4c;
+  --scene-selected: #4b4064;
+  --accent: #f0c4de;
+  --accent-hover: #ffeaf5;
+}
 #app[data-snow] {
   --snow-tint: 38%;
 }
-#app[data-snow]:not([data-theme="night"], [data-theme="aurora"]) {
+#app[data-snow]:not([data-theme="night"], [data-theme="aurora"], [data-theme="noctilucent"], [data-theme="nacreous"]) {
   --accent: #d5edf7;
   --accent-hover: #f1fbff;
 }

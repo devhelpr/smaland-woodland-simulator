@@ -1,10 +1,12 @@
 import { sunsetOverlook } from '../world/landmarks';
 import { auroraDefaults } from './aurora';
+import { highCloudDefaults } from './high-clouds';
 import type { SkyPalette, SkyTuning } from './sky';
 
 export type Quality = 'low' | 'balanced' | 'high';
 export type Preset = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn';
-export type SkyMode = 'day' | 'clearNight' | 'aurora';
+export type SkyMode = 'day' | 'clearNight' | 'aurora' | 'noctilucent' | 'nacreous';
+export type NightMode = Exclude<SkyMode, 'day'>;
 type ColorFilter = { saturation: number; vibrance: number };
 export interface WeatherPreset {
   settings: SkyTuning & { sun: number; light: number; turbidity: number; fog: number; clouds: number; wind: number };
@@ -43,7 +45,7 @@ export const weather: Record<Preset, WeatherPreset> = {
   },
 };
 export const defaultColorFilter: ColorFilter = { saturation: 100, vibrance: 0 };
-export const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68, ...defaultColorFilter, ...auroraDefaults };
+export const defaults = { ...weather.morning.settings, trees: 66, moss: 75, plants: 68, ...defaultColorFilter, ...auroraDefaults, ...highCloudDefaults };
 export type Setting = keyof typeof defaults;
 
 export type EnvironmentSettings = {

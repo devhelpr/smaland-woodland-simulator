@@ -6,13 +6,37 @@ import { auroraDefaults } from './aurora';
 import { makeColorGrade } from './color-grade';
 import { makeEnvironment } from './environment';
 import { moonDirection } from './night-sky';
+import { afterglowDirection, highCloudDefaults } from './high-clouds';
 import { makePipeline } from './pipeline';
 import { makeSky } from './sky';
 import { makeSnow } from './snow';
-import { weather, type EnvironmentSettings, type Quality, type Setting, type SkyMode, type WeatherPreset } from './weather';
+import { weather, type EnvironmentSettings, type NightMode, type Quality, type Setting, type SkyMode, type WeatherPreset } from './weather';
 
 /** Full direct sunlight. The remaining light arrives through the environment map. */
 export const sunStrength = 4.3;
+
+interface NightLight {
+  /** Moonlight, or the brightest part of the twilight sky. */
+  key: string; strength: number; direction: THREE.Vector3;
+  fill: string; fillStrength: number; environment: number;
+  haze: string; hazeStrength: number; fog: string;
+}
+const moonlight: NightLight = {
+  key: '#d4e2ff', strength: 1.05, direction: moonDirection,
+  // The sky supplies part of the fill as image-based light. Starlight alone is too dim to walk by.
+  fill: '#a0b6d6', fillStrength: .37, environment: 1.6,
+  haze: '#9fb8e8', hazeStrength: .012, fog: '#101a2b',
+};
+const nightLights: Record<NightMode, NightLight> = {
+  clearNight: moonlight,
+  aurora: { ...moonlight, fill: '#94c6ca', environment: 2 },
+  noctilucent: { ...moonlight, key: '#a8cdf0', strength: .85, fill: '#8fb2d8', fillStrength: .55, environment: 2, fog: '#152438' },
+  nacreous: {
+    key: '#ffc3a6', strength: .7, direction: afterglowDirection,
+    fill: '#a8b8d4', fillStrength: .5, environment: 1.5,
+    haze: '#c9b0a4', hazeStrength: .02, fog: '#303c50',
+  },
+};
 type Position = { x: number; z: number };
 export type RunnerView = {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; readonly travel: number;
@@ -85,7 +109,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     water.resize(reflectionSize, Math.max(.1, camera.aspect));
   }
 
-  function updateShadow(player: Position, { config, preset, nightMode }: EnvironmentSettings, inAdventure: boolean) {
+  function updateShadow(player: Position, { config, preset, skyMode }: EnvironmentSettings, inAdventure: boolean) {
     previousShadowX = player.x;
     previousShadowZ = player.z;
     const mood = weather[inAdventure ? 'goldenHour' : preset];
@@ -93,8 +117,8 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     const { azimuth } = mood;
     sunDirection.set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation));
     // Center the shadow map higher and farther into the light at low sun angles.
-    const light = nightMode ? moon : sun;
-    const direction = nightMode ? moonDirection : sunDirection;
+    const light = skyMode === 'day' ? sun : moon;
+    const direction = skyMode === 'day' ? sunDirection : nightLights[skyMode].direction;
     const reach = (1 - direction.y) * 23;
     light.target.position.set(player.x + direction.x * reach, 6, player.z - 7 + direction.z * reach);
     light.position.copy(light.target.position).addScaledVector(direction, 64);
@@ -104,21 +128,22 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], skyMode: SkyMode) {
     environment.invalidate();
     const nightMode = skyMode !== 'day';
-    const aurora = skyMode === 'aurora';
     skydome.setMode(skyMode);
     snow.setNight(nightMode);
     sun.visible = !nightMode;
     moon.visible = nightMode;
-    if (nightMode) {
+    if (skyMode !== 'day') {
+      const night = nightLights[skyMode];
       sun.intensity = 0;
-      ambientLight.color.set(aurora ? '#94c6ca' : '#a0b6d6');
+      moon.color.set(night.key);
+      moon.intensity = night.strength;
+      ambientLight.color.set(night.fill);
       ambientLight.groundColor.set('#555868');
-      // The sky supplies part of the fill as image-based light. Starlight alone is too dim to walk by.
-      ambientLight.intensity = .37;
-      scene.environmentIntensity = aurora ? 2 : 1.6;
-      hazeGlow.set('#9fb8e8').multiplyScalar(.012);
+      ambientLight.intensity = night.fillStrength;
+      scene.environmentIntensity = night.environment;
+      hazeGlow.set(night.haze).multiplyScalar(night.hazeStrength);
       shaftLight.set('#a9c0ee').multiplyScalar(.012);
-      fog.color.set('#101a2b');
+      fog.color.set(night.fog);
       fog.density = .003 + atmosphere.fog * .00012;
       water.setLight(0, true);
       return;
@@ -151,8 +176,9 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
 
   function applyEnvironment(settings: EnvironmentSettings, player: Position, inAdventure: boolean, changed?: Setting) {
     const { config, preset, skyMode } = settings;
-    if (!changed || changed in auroraDefaults) {
+    if (!changed || changed in auroraDefaults || changed in highCloudDefaults) {
       skydome.setAurora(config);
+      skydome.setHighClouds(config);
       if (changed) {
         environment.invalidate();
         water.invalidateReflection();

@@ -1,10 +1,10 @@
 import { weather, type EnvironmentSettings } from '../rendering/weather';
 
-export type EnvironmentTheme = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn' | 'night' | 'aurora';
+export type EnvironmentTheme = 'morning' | 'day' | 'goldenHour' | 'overcast' | 'autumn' | 'night' | 'aurora' | 'noctilucent' | 'nacreous';
 
 export function environmentTheme(settings: EnvironmentSettings, inAdventure: boolean): EnvironmentTheme {
-  if (settings.skyMode === 'aurora') return 'aurora';
   if (settings.skyMode === 'clearNight') return 'night';
+  if (settings.skyMode !== 'day') return settings.skyMode;
 
   const { sun, light, horizonWarmth, clouds } = inAdventure ? weather.goldenHour.settings : settings.config;
   if (clouds >= 75 && light <= 40) return 'overcast';

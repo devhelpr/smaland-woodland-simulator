@@ -18,8 +18,13 @@ export const nightSkyGLSL = /* glsl */ `
     float alignment = max(dot(ray, moonDirection), 0.0);
     float halo = pow(alignment, 150.0);
     vec3 color = mix(vec3(.0021,.0038,.0085), vec3(.0009,.0016,.0045), smoothstep(0.0,.8,height));
+    bool twilight = showNoctilucent || showNacreous;
+    if (showNoctilucent) color = noctilucentSky(ray) + noctilucentClouds(ray);
+    if (showNacreous) color = nacreousClouds(ray, nacreousSky(ray));
     color *= skyFade;
-    color += skyFade * vec3(.010,.014,.022) * (halo + .15 * pow(alignment, 9.0));
+    // The moon is below the horizon while the high clouds are lit.
+    if (twilight) halo = 0.0;
+    else color += skyFade * vec3(.010,.014,.022) * (halo + .15 * pow(alignment, 9.0));
     if (showAurora) color += auroraRadiance(ray);
 
     // A fixed star field with varied magnitudes and subtle temperature differences.
@@ -32,7 +37,9 @@ export const nightSkyGLSL = /* glsl */ `
     float star = 1.0 - smoothstep(max(0.0, radius - pixel), radius + pixel, length(fract(grid) - center));
     vec3 starTint = mix(vec3(1.0,.80,.65), vec3(.68,.81,1.0), starHash(cell + 6.0));
     color += starTint * (.013 + .62 * magnitude) * star
-      * step(.67, starHash(cell)) * smoothstep(.01,.19,height) * (1.0 - .88 * halo);
+      * step(.67, starHash(cell)) * smoothstep(.01,.19,height) * (1.0 - .88 * halo)
+      * (showNacreous ? .025 : showNoctilucent ? .55 : 1.0);
+    if (twilight) return color;
 
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), moonDirection));
     vec3 up = cross(moonDirection, right);
