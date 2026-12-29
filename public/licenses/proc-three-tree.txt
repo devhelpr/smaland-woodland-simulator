@@ -1,4 +1,4 @@
-src/vegetation/spruce-geometry.ts, birch-geometry.ts and foliage-atlas.ts adapt parts of ProcThreeTree.
+src/vegetation/spruce-geometry.ts, pine-geometry.ts, birch-geometry.ts and foliage-atlas.ts adapt parts of ProcThreeTree.
 https://github.com/SamG-Coder/ProcThreeTree
 
 MIT License

@@ -1,5 +1,5 @@
 /*!
- * Foliage atlases and cards for the spruce and birch crowns. The folded cards and the padded cutouts are
+ * Foliage atlases and cards for the tree crowns. The folded cards, the needle painting and the padded cutouts are
  * adapted from ProcThreeTree (https://github.com/SamG-Coder/ProcThreeTree).
  *
  * MIT License
@@ -27,6 +27,12 @@
 import * as THREE from 'three';
 import type { makeTreeWood } from './tree-wood';
 
+const { clamp, lerp } = THREE.MathUtils;
+
+/** Length, width and density of needles or leaves, as shares of their natural size. */
+export type FoliageSettings = { length: number; width: number; density: number };
+export type NeedleStroke = { a: THREE.Vector3; b: THREE.Vector3; radius: number; light: number; needle: boolean };
+
 export const atlasSize = 1024;
 export const cellSize = atlasSize / 2;
 /** Three cells hold single shoots. The last one holds a whole bough for the middle and far models. */
@@ -42,6 +48,48 @@ export function blankAtlas(red: number, green: number, blue: number) {
     pixels[i + 2] = blue;
   }
   return pixels;
+}
+
+/** Draws needles and twigs as tapered strokes. The nearest stroke wins, whatever the order. */
+export function needlePainter(colors: { needle: string; fresh: string; twig: string }) {
+  const depth = new Float32Array(atlasSize * atlasSize).fill(-Infinity);
+  const background = new THREE.Color(colors.needle).convertLinearToSRGB();
+  const fresh = new THREE.Color(colors.fresh).convertLinearToSRGB();
+  const wood = new THREE.Color(colors.twig).convertLinearToSRGB();
+  const pixels = blankAtlas(background.r * 200, background.g * 200, background.b * 200);
+
+  function stroke({ a, b, radius, light, needle }: NeedleStroke, cell: number, scaleX: number, scaleY: number, needleWidth: number) {
+    const x0 = cellSize * .5 + a.x * scaleX, y0 = cellSize * .005 + a.y * scaleY;
+    const dx = (b.x - a.x) * scaleX, dy = (b.y - a.y) * scaleY;
+    const inverse = 1 / Math.max(.00001, dx * dx + dy * dy);
+    const size = Math.max(needle ? needleWidth : 1.3, radius * scaleY);
+    const left = cell % 2 * cellSize, bottom = (cell >> 1) * cellSize;
+    const fromX = Math.max(2, Math.ceil(x0 + Math.min(0, dx) - size)), toX = Math.min(cellSize - 3, Math.floor(x0 + Math.max(0, dx) + size));
+    const fromY = Math.max(2, Math.ceil(y0 + Math.min(0, dy) - size)), toY = Math.min(cellSize - 3, Math.floor(y0 + Math.max(0, dy) + size));
+    const fade = needle ? clamp(light * .59, 0, .78) : 0;
+    for (let y = fromY; y <= toY; y++) {
+      for (let x = fromX; x <= toX; x++) {
+        const t = clamp(((x - x0) * dx + (y - y0) * dy) * inverse, 0, 1);
+        const distance = (x - x0 - dx * t) ** 2 + (y - y0 - dy * t) ** 2;
+        const width = size * (needle ? 1 - .62 * t ** 4 : 1 - .16 * t);
+        if (distance > width * width) continue;
+        const z = lerp(a.z, b.z, t), index = (bottom + y) * atlasSize + left + x;
+        if (depth[index] > z) continue;
+        depth[index] = z;
+        const ridge = 1 - distance / (width * width);
+        // Younger side shoots shade the middle of a spray.
+        const exposure = clamp(y / cellSize + .8 * Math.abs(x / cellSize - .5), 0, 1);
+        const value = needle ? .38 + .56 * light + .07 * ridge + .40 * t + .22 * exposure : .60 + .32 * light + .22 * exposure;
+        const from = needle ? background : wood;
+        pixels[index * 4] = clamp(255 * value * lerp(from.r, fresh.r, fade), 0, 255);
+        pixels[index * 4 + 1] = clamp(255 * value * lerp(from.g, fresh.g, fade), 0, 255);
+        pixels[index * 4 + 2] = clamp(255 * value * lerp(from.b, fresh.b, fade), 0, 255);
+        pixels[index * 4 + 3] = 255;
+      }
+    }
+  }
+
+  return { pixels, stroke };
 }
 
 /** Shrinks the atlas while keeping the share of visible texels, so distant crowns stay as dense as near ones. */

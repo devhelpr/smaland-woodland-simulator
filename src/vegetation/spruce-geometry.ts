@@ -27,25 +27,22 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { randomFrom } from '../world/terrain';
-import { atlasSize, blankAtlas, boughCell, cellSize, makeSprays, radial, shootCells, type CrownWood } from './foliage-atlas';
+import { boughCell, cellSize, makeSprays, needlePainter, radial, shootCells, type CrownWood, type FoliageSettings, type NeedleStroke } from './foliage-atlas';
 import type { Curve } from './tree-wood';
 
 const TAU = Math.PI * 2;
 const goldenAngle = 2.39996;
 const { clamp, lerp, degToRad } = THREE.MathUtils;
 
-type NeedleSettings = { length: number; width: number; density: number };
-type Stroke = { a: THREE.Vector3; b: THREE.Vector3; radius: number; light: number; needle: boolean };
-
 // Dimensions of one shoot in metres.
 const shoot = { length: .59, span: .59 * .38 * .81, needleMin: .010, needleMax: .025, rise: .27, sweep: .54, pairs: 16 };
 const shootAspect = shoot.span * 2 / shoot.length;
 
 /** A main twig along +Y with staggered side shoots and younger forks. Needles spiral around every twig. */
-function makeShoot(variant: number, settings: NeedleSettings) {
+function makeShoot(variant: number, settings: FoliageSettings) {
   const rng = randomFrom(2203 + 7381 + 7607 * variant);
   const jitter = () => rng() * 2 - 1;
-  const strokes: Stroke[] = [];
+  const strokes: NeedleStroke[] = [];
   const forward = new THREE.Vector3(0, 0, 1);
   const { length, span } = shoot;
   const needleReach = Math.min(.23 * length, shoot.needleMax);
@@ -113,47 +110,9 @@ function makeShoot(variant: number, settings: NeedleSettings) {
   return strokes;
 }
 
-const needleColor = new THREE.Color('#21452d'), freshColor = new THREE.Color('#5b7a3a'), twigColor = new THREE.Color('#75492e');
-
 /** Three shoots and one whole bough, painted front to back into a square atlas. */
-export function paintSpruceAtlas(settings: NeedleSettings) {
-  const depth = new Float32Array(atlasSize * atlasSize).fill(-Infinity);
-  const background = needleColor.clone().convertLinearToSRGB();
-  const fresh = freshColor.clone().convertLinearToSRGB();
-  const wood = twigColor.clone().convertLinearToSRGB();
-  const pixels = blankAtlas(background.r * 200, background.g * 200, background.b * 200);
-
-  function stroke({ a, b, radius, light, needle }: Stroke, cell: number, scaleX: number, scaleY: number, needleWidth: number) {
-    const x0 = cellSize * .5 + a.x * scaleX, y0 = cellSize * .005 + a.y * scaleY;
-    const dx = (b.x - a.x) * scaleX, dy = (b.y - a.y) * scaleY;
-    const inverse = 1 / Math.max(.00001, dx * dx + dy * dy);
-    const size = Math.max(needle ? needleWidth : 1.3, radius * scaleY);
-    const left = cell % 2 * cellSize, bottom = (cell >> 1) * cellSize;
-    const fromX = Math.max(2, Math.ceil(x0 + Math.min(0, dx) - size)), toX = Math.min(cellSize - 3, Math.floor(x0 + Math.max(0, dx) + size));
-    const fromY = Math.max(2, Math.ceil(y0 + Math.min(0, dy) - size)), toY = Math.min(cellSize - 3, Math.floor(y0 + Math.max(0, dy) + size));
-    const fade = needle ? clamp(light * .59, 0, .78) : 0;
-    for (let y = fromY; y <= toY; y++) {
-      for (let x = fromX; x <= toX; x++) {
-        const t = clamp(((x - x0) * dx + (y - y0) * dy) * inverse, 0, 1);
-        const distance = (x - x0 - dx * t) ** 2 + (y - y0 - dy * t) ** 2;
-        const width = size * (needle ? 1 - .62 * t ** 4 : 1 - .16 * t);
-        if (distance > width * width) continue;
-        const z = lerp(a.z, b.z, t), index = (bottom + y) * atlasSize + left + x;
-        if (depth[index] > z) continue;
-        depth[index] = z;
-        const ridge = 1 - distance / (width * width);
-        // Younger side shoots shade the middle of a spray.
-        const exposure = clamp(y / cellSize + .8 * Math.abs(x / cellSize - .5), 0, 1);
-        const value = needle ? .38 + .56 * light + .07 * ridge + .40 * t + .22 * exposure : .60 + .32 * light + .22 * exposure;
-        const from = needle ? background : wood;
-        pixels[index * 4] = clamp(255 * value * lerp(from.r, fresh.r, fade), 0, 255);
-        pixels[index * 4 + 1] = clamp(255 * value * lerp(from.g, fresh.g, fade), 0, 255);
-        pixels[index * 4 + 2] = clamp(255 * value * lerp(from.b, fresh.b, fade), 0, 255);
-        pixels[index * 4 + 3] = 255;
-      }
-    }
-  }
-
+export function paintSpruceAtlas(settings: FoliageSettings) {
+  const { pixels, stroke } = needlePainter({ needle: '#21452d', fresh: '#5b7a3a', twig: '#75492e' });
   const shoots = Array.from({ length: shootCells }, (_, variant) => makeShoot(variant, settings));
   const needleWidth = 1.25 * settings.width;
   for (const [cell, strokes] of shoots.entries()) {
