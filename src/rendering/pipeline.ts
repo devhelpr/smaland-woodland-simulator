@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { makeBloom } from './bloom';
 import { gradeGLSL, type ColorGrade } from './color-grade';
 import { fullscreenVertex, makeLightingMaterial, makeOcclusionMaterial, motionGLSL } from './screen-lighting';
-import { makeFrameUniforms, makeMotionTracker } from './shader-library';
+import { makeFrameUniforms, makeMotionTracker, meanVisibility } from './shader-library';
 import { jitterCount, jitterSequence, makeTemporalMaterial } from './temporal';
 import type { Quality } from './weather';
 
@@ -12,10 +12,10 @@ export interface FrameInput {
   camera: THREE.PerspectiveCamera;
   /** Directional light that casts the main shadow. */
   light?: THREE.DirectionalLight;
-  /** Haze color added toward the light. */
-  glow?: THREE.Color;
-  /** Radiance of sunlit air, before the shadow map shapes it into shafts. */
-  shafts?: THREE.Color;
+  /** Shadow map for the light in the air. Defaults to the map of the light itself. */
+  airShadow?: THREE.LightShadow;
+  /** Share of the main light that the haze scatters. */
+  scattering?: number;
   night?: boolean;
   time?: number;
   /** Seconds since the previous frame. */
@@ -133,6 +133,7 @@ export function makePipeline(renderer: THREE.WebGLRenderer, grade: ColorGrade) {
   const eye = new THREE.Vector3(), previousEye = new THREE.Vector3();
   const forward = new THREE.Vector3(), previousForward = new THREE.Vector3();
   const lightDirection = new THREE.Vector3(0, 1, 0);
+  const sunlight = new THREE.Color();
   let enabled = false;
   let frameIndex = 0;
   let restart = true;
@@ -157,18 +158,20 @@ export function makePipeline(renderer: THREE.WebGLRenderer, grade: ColorGrade) {
   }
 
   function setAtmosphere(input: FrameInput) {
-    const { light, glow = black, hazeShape = flat, time = 0 } = input;
+    const { light, scattering = 1, hazeShape = flat, time = 0 } = input;
     if (light) lightDirection.subVectors(light.position, light.target.position).normalize();
+    if (light) sunlight.copy(light.color).multiplyScalar(light.intensity * scattering);
+    else sunlight.copy(black);
     const { values } = globals;
     (values.atmosphereSun as THREE.Vector3).copy(lightDirection);
-    values.atmosphereGlow = [glow.r, glow.g, glow.b];
+    values.atmosphereGlow = [sunlight.r * meanVisibility, sunlight.g * meanVisibility, sunlight.b * meanVisibility];
     (values.atmosphereShape as THREE.Vector2).copy(hazeShape);
     values.forestPreviousTime = previousTime;
     previousTime = time;
   }
 
   function render(input: FrameInput) {
-    const { scene, camera, light, shafts = black, night = false, waterLevel = -1000, travel = 0, delta = 1 / 60 } = input;
+    const { scene, camera, light, airShadow = light?.shadow, night = false, waterLevel = -1000, travel = 0, delta = 1 / 60 } = input;
     setAtmosphere(input);
     if (!enabled) {
       globals.values.temporalPhase = 0;
@@ -208,6 +211,13 @@ export function makePipeline(renderer: THREE.WebGLRenderer, grade: ColorGrade) {
     (values.motionPreviousProjection as THREE.Matrix4).copy(previousViewProjection);
     globals.upload();
     input.prepare?.();
+    const fog = scene.fog instanceof THREE.FogExp2 ? scene.fog : undefined;
+    const sunlitAir = Boolean(fog && light?.castShadow && renderer.shadowMap.enabled);
+    if (sunlitAir) {
+      // The volumetric pass adds the scattered sunlight, so the materials leave it out.
+      values.atmosphereGlow = [0, 0, 0];
+      globals.upload('atmosphereGlow');
+    }
     tracker.begin(scene);
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
@@ -217,37 +227,34 @@ export function makePipeline(renderer: THREE.WebGLRenderer, grade: ColorGrade) {
     drift.makeTranslation(0, 0, restart ? 0 : -moved);
     reprojection.copy(previousViewProjection).multiply(drift).multiply(jitteredViewProjection.invert());
 
-    const shadow = light?.castShadow && renderer.shadowMap.enabled ? light.shadow : undefined;
-    const shadowMap = shadow?.map?.depthTexture ?? null;
+    const airMap = sunlitAir ? airShadow?.map?.depthTexture : undefined;
     for (const { uniforms } of [occlusion, composite]) {
       uniforms.depthMap.value = frame.depthTexture;
       uniforms.lens.value.set(elements[0], elements[5], elements[8], elements[9]);
       uniforms.lensDepth.value.set(elements[10], elements[14]);
+      uniforms.viewRotation.value.setFromMatrix4(camera.matrixWorld);
+      uniforms.eye.value.copy(eye);
+      uniforms.atmosphereSun.value.copy(lightDirection);
+      uniforms.atmosphereShape.value.copy(values.atmosphereShape as THREE.Vector2);
     }
     const o = occlusion.uniforms;
     o.phase.value = frameIndex % 64;
     o.lit.value = Boolean(light);
     o.lightDirection.value.copy(lightDirection).transformDirection(camera.matrixWorldInverse);
-    o.shafts.value = Boolean(shadowMap) && shafts !== black;
-    o.shadowMap.value = shadowMap ?? noShadow;
-    o.viewToWorld.value.copy(camera.matrixWorld);
-    if (shadow) o.shadowMatrix.value.copy(shadow.matrix);
+    o.sunlitAir.value = Boolean(airMap);
+    o.airShadow.value = airMap ?? noShadow;
+    o.airDensity.value = fog?.density ?? 0;
+    if (airShadow) o.airShadowMatrix.value.copy(airShadow.matrix);
     draw(occlusion, lighting);
 
     const c = composite.uniforms;
-    const fog = scene.fog instanceof THREE.FogExp2 ? scene.fog : undefined;
     c.frame.value = frameColor;
     c.surfaceMap.value = surface;
     c.lightingMap.value = lighting.texture;
-    c.viewRotation.value.setFromMatrix4(camera.matrixWorld);
-    c.eye.value.copy(eye);
     c.haze.value.copy(fog?.color ?? black);
     c.hazeDensity.value = fog?.density ?? 0;
     c.waterLevel.value = waterLevel;
-    c.shaftLight.value.copy(o.shafts.value ? shafts : black);
-    c.atmosphereSun.value.copy(lightDirection);
-    c.atmosphereGlow.value.fromArray(values.atmosphereGlow as number[]);
-    c.atmosphereShape.value.copy(values.atmosphereShape as THREE.Vector2);
+    c.sunlight.value.copy(airMap ? sunlight : black);
     draw(composite, lit);
 
     const t = temporal.uniforms;
@@ -291,7 +298,7 @@ export function makePipeline(renderer: THREE.WebGLRenderer, grade: ColorGrade) {
     setQuality(quality: Quality) {
       enabled = supported && quality !== 'low';
       const fine = quality === 'high';
-      Object.assign(occlusion.defines, { SLICES: fine ? 3 : 2, CONTACT_STEPS: fine ? 12 : 8, SHAFT_STEPS: fine ? 12 : 8 });
+      Object.assign(occlusion.defines, { SLICES: fine ? 3 : 2, CONTACT_STEPS: fine ? 12 : 8, AIR_STEPS: fine ? 32 : 20 });
       occlusion.needsUpdate = true;
     },
     resize() {

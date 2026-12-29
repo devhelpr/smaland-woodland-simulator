@@ -5,6 +5,8 @@ import { treeKinds } from './tree-types';
 export type Specimen = { x: number; z: number; y: number; size: number; width: number; rotation: number; tone: number; rank: number };
 
 const TAU = Math.PI * 2;
+// Shares of the spruce sites that grow another species.
+const pineShare = .18, birchShare = .14;
 export const sectorSize = 36;
 const boundary = WORLD_SIZE / 2;
 export const sectorIndex = (position: number) => Math.floor(position / sectorSize);
@@ -33,6 +35,15 @@ export function birchAt(x: number, z: number) {
   return treeKinds.indexOf('birch');
 }
 
+/** Hands part of the spruce sites to pine and birch, so spruces make up half of the forest. */
+export function mixSpecies(x: number, z: number, kind: number) {
+  if (kind !== 0) return kind;
+  // Draw from the position, so changing the mix keeps every tree in place.
+  const seed = Math.imul(Math.floor(x * 4096), 715827) ^ Math.imul(Math.floor(z * 4096), 268439);
+  const roll = randomFrom(seed)();
+  return roll < pineShare ? 1 : roll < pineShare + birchShare ? birchAt(x, z) : 0;
+}
+
 export function treeSize(kind: number, size: number) {
   const species = treeKinds[kind];
   return size * (species === 'birchDowny' ? .88 : species === 'birchErmanii' ? .93 : 1);
@@ -51,7 +62,7 @@ export function makeSectorLayout(ix: number, iz: number) {
       const px = x + local()*3.15, pz = z + local()*3.15;
       const grove = noise(px*.028,pz*.028+8);
       if (px >= maxX || pz >= maxZ || pathDistance(px,pz) < 1.8 || waterRatio(px,pz) < 1.08 || keepClear(px,pz) || sunSightline(px,pz) || local() > .74+grove*.23) continue;
-      const variety = local(), kind = variety < .115 ? birchAt(px, pz) : variety < .29-grove*.10 ? 1 : 0;
+      const variety = local(), kind = mixSpecies(px, pz, variety < .115 ? birchAt(px, pz) : variety < .29-grove*.10 ? 1 : 0);
       const size = local() < .18 ? 2+local()*5 : 9+local()*11+grove*1.8;
       const tree = make(px,pz,treeSize(kind, size),local(),.76+local()*.34);
       specimens[kind].push(tree);

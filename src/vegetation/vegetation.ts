@@ -7,12 +7,13 @@ import { CORE_SIZE, heightAt, lake, lakeRatio, moisture, noise, opening, pathDis
 import { erratics, sunsetOverlook } from '../world/landmarks';
 import { bakeCrownAtlas, makeCrownFoliage, solidPlantGeometry, type PlantKind } from './foliage-geometry';
 import { makeTreeWood, type Curve } from './tree-wood';
+import { bakeSpruceAtlas, growSpruceCrown, makeSpruceAtlas, spruceAlphaTest } from './spruce-geometry';
 import { makeHabitat } from './habitat';
 import { smallestVisible, type DrawnModel, type InstanceCulling, type InstanceSource } from './instance-culling';
 import { kernel, readBed } from '../kernel/kernel';
 import { applyVegetationLod, type Lod } from './vegetation-lod';
 import { isBirch, treeKinds, type BirchKind, type TreeKind } from './tree-types';
-import { birchAt, isOuterSector, keepClear, makeSectorLayout, sectorIndex, sectorSize, sunSightline, treeSize, type Specimen } from './vegetation-layout';
+import { birchAt, isOuterSector, keepClear, makeSectorLayout, mixSpecies, sectorIndex, sectorSize, sunSightline, treeSize, type Specimen } from './vegetation-layout';
 
 type AssetKind = TreeKind | PlantKind;
 type RockClearance = { x: number; y: number; z: number; radius: number };
@@ -197,10 +198,10 @@ function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number, 
   };
   const autumnColor = seasonalColors[kind];
   const tree = kind === 'spruce' || kind === 'pine' || isBirch(kind);
-  const crownBase = isBirch(kind) ? birchProfiles[kind].start : kind === 'spruce' ? .24 : .61;
+  const crownBase = isBirch(kind) ? birchProfiles[kind].start : kind === 'spruce' ? .17 : .61;
   const material = new THREE.MeshStandardMaterial({
-    map: solid ? null : canopyMap ?? (tree ? null : foliageTexture(kind)), vertexColors: solid, side: THREE.DoubleSide,
-    alphaTest: solid ? 0 : tree ? .33 : .43, alphaToCoverage: !solid, roughness: tree && solid ? .68 : .87,
+    map: solid ? null : canopyMap ?? (tree ? null : foliageTexture(kind)), vertexColors: solid || kind === 'spruce', side: THREE.DoubleSide,
+    alphaTest: solid ? 0 : tree ? spruceAlphaTest : .43, alphaToCoverage: !solid, roughness: tree && solid ? .68 : .87,
   });
   // Tree models are one unit tall. Smaller plants need fewer repeats for the same scale in the world.
   // Distant crowns skip it: at that range the relief has blurred to a flat surface.
@@ -283,7 +284,7 @@ function foliage(kind: AssetKind, uniforms: MaterialSettings, movement: number, 
       `);
     if (lod) applyVegetationLod(shader, lod);
   };
-  material.customProgramCacheKey = () => `forest-foliage-${kind}${solid ? '-solid' : ''}${lod?.outer ? '-middle-lod' : lod ? '-lod' : ''}`;
+  material.customProgramCacheKey = () => `forest-foliage-${kind}${solid ? '-solid' : ''}${lod?.outer ? '-middle-lod' : lod?.detailed ? '-near-lod' : lod ? '-lod' : ''}`;
   return material;
 }
 
@@ -331,7 +332,7 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
   const rng = randomFrom(4401 + variant * 37);
   const settings = crownSettings(kind, assets);
   const profile = settings.birch;
-  const spruce = kind === 'spruce', pine = kind === 'pine', forked = kind === 'birchDowny';
+  const pine = kind === 'pine', forked = kind === 'birchDowny';
   const radius = treeRadii[kind];
   const lean = (rng() - .5) * trunkLean;
   const forkAngle = variant * 2.38 + .35;
@@ -352,10 +353,6 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
   const tint = (amount: number) => bark.map(channel => channel * amount);
   const branchTint = (t: number) => tint(lerp(profile ? .72 : .83, profile ? .41 : .68, t));
   const twigTint = () => tint(profile ? .38 : .64);
-  const volume = makeCrownFoliage(kind, settings, (curve, twigRadius, sections) => {
-    wood.branch(curve, twigRadius, twigRadius * .14, sections, 3, twigTint, repeat * 2.4);
-  });
-
   function stem(from: number, to: number, width: number, secondary = false) {
     const point: Curve = t => bend(lerp(from, to, t), secondary);
     const stemRadius = (t: number) => width * (1 - .94 * t)
@@ -377,6 +374,22 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
     middleWood?.branch(root, radius * .35, radius * .05, 2, 4, rootTint, repeat * 1.7, i * .13);
   }
 
+  if (kind === 'spruce') {
+    const crown = growSpruceCrown({
+      rng, variant, radius, center: bend, bark: { wood, middle: middleWood, distant: distantWood, repeat },
+    }, assets, settings.density);
+    const detailed = { wood: wood.finish(), leaves: crown.near.finish() };
+    if (!middleWood || !distantWood) return detailed;
+    return {
+      ...detailed, middleWood: middleWood.finish(), distantWood: distantWood.finish(),
+      middle: crown.middle.finish(), distant: crown.distant.finish(),
+    };
+  }
+
+  const volume = makeCrownFoliage(settings, (curve, twigRadius, sections) => {
+    wood.branch(curve, twigRadius, twigRadius * .14, sections, 3, twigTint, repeat * 2.4);
+  });
+
   function sprig(start: THREE.Vector3, end: THREE.Vector3, transverse: THREE.Vector3, seed: number, showDistant: boolean) {
     volume.sprig(start, end, transverse, seed);
     if (!includeLods || settings.density === 0) return;
@@ -393,10 +406,10 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
       .multiplyScalar(width * 1.20), seed % 2 ? 0 : 1));
   }
 
-  const tiers = Math.max(1, Math.round((profile?.layers ?? (spruce ? 11 : 6)) * assets.branchTiers / 100));
-  const branches = Math.max(1, Math.round((spruce ? 5 : 4) * assets.branchesPerTier / 100));
+  const tiers = Math.max(1, Math.round((profile?.layers ?? 6) * assets.branchTiers / 100));
+  const branches = Math.max(1, Math.round(4 * assets.branchesPerTier / 100));
   const farTiers = Math.max(1, Math.round(tiers * .77));
-  const farBranches = Math.max(1, Math.round(branches * (spruce ? .66 : .75)));
+  const farBranches = Math.max(1, Math.round(branches * .75));
   const thickness = assets.branchThickness / 100;
   const taper = assets.branchTaper / 100;
   const bendAmount = assets.branchCurve / 100;
@@ -404,16 +417,15 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
   const rotation = degToRad(assets.branchRotation);
   const betweenWhorls = degToRad(assets.branchWhorlAngle);
   const yawJitter = degToRad(assets.branchYawJitter);
-  const baseHeight = profile ? profile.start : spruce ? .22 : .59;
-  const heightRange = profile?.span ?? (spruce ? .75 : .37);
-  const crownWidth = profile?.width ?? (spruce ? .89 : .98);
+  const baseHeight = profile ? profile.start : .59;
+  const heightRange = profile?.span ?? .37;
+  const crownWidth = profile?.width ?? .98;
   const sampleTier = (i: number, count: number, kept: number) =>
     Math.floor(i * kept / count) !== Math.floor((i - 1) * kept / count);
 
   for (let i = 0; i < tiers; i++) {
     const fraction = i / tiers;
     const base = baseHeight + assets.branchStart / 100 + fraction * heightRange * assets.branchStack / 100;
-    const trunkDead = spruce && i < 2;
     for (let j = 0; j < branches; j++) {
       const seed = 2187 + variant * 89 + (i * 37 + j) * 1033;
       const onFork = forked && (i + j) % 2 === 1;
@@ -424,13 +436,10 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
       const a = onFork ? forkAngle + Math.atan2(Math.sin(around), Math.abs(Math.cos(around)) + .19) : around;
       const birchEnvelope = profile ? Math.sin(Math.PI * (.25 + fraction * .72)) ** .54 * (1 - fraction * profile.taper * .40) : 0;
       const originalReach = profile ? (.039 + .149 * birchEnvelope) * (.69 + rng() * .62)
-        : spruce ? (.151 * (1 - fraction) ** .79 + .009) * (.68 + rng() * .66)
-          : (.040 + .129 * Math.sin(Math.PI * (fraction * .79 + .15)) ** .8) * (.62 + rng() * .72);
-      if (trunkDead && rng() < .37) continue;
-      const naturalRise = spruce ? -.034 + rng() * .045 : profile ? profile.rise + rng() * .069 : .025 + rng() * .073;
-      const bare = trunkDead && rng() < .48;
+        : (.040 + .129 * Math.sin(Math.PI * (fraction * .79 + .15)) ** .8) * (.62 + rng() * .72);
+      const naturalRise = profile ? profile.rise + rng() * .069 : .025 + rng() * .073;
       const showDistant = sampleTier(i, tiers, farTiers) && sampleTier(j, branches, farBranches);
-      const reach = originalReach * crownWidth * (bare ? .38 : 1) * (assets.branchLength / 100);
+      const reach = originalReach * crownWidth * (assets.branchLength / 100);
       const radial = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
       const sideways = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
       const stemRadius = radius * (onFork ? .67 : 1) * (1 - .94 * tier);
@@ -438,38 +447,37 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
       const root = bend(tier, onFork).addScaledVector(radial, inset);
       const pitch = Math.atan2(naturalRise, originalReach) * assets.branchPitchNatural / 100 + degToRad(assets.branchAngle);
       const rise = reach * Math.tan(clamp(pitch, -1.32, 1.32));
-      const sweep = reach * (rng() - .5) * (spruce ? .24 : .58);
+      const sweep = reach * (rng() - .5) * .58;
       const point: Curve = t => {
         const p = root.clone().addScaledVector(radial, reach * t).addScaledVector(sideways, sweep * t * t);
-        const curve = spruce ? -.42 * t ** 2 + .56 * t ** 4 : pine ? .26 * t ** 3 : -.25 * profile!.droop * t ** 3;
+        const curve = pine ? .26 * t ** 3 : -.25 * profile!.droop * t ** 3;
         p.y += rise * t + reach * (curve + bendAmount * t ** 2);
         return p;
       };
-      const size = stemRadius * thickness * (spruce ? .46 : pine ? .49 : .54);
-      wood.branch(point, size, size * taper, spruce ? 5 : 6, 6, branchTint, repeat * 2.5, j * .15);
+      const size = stemRadius * thickness * (pine ? .49 : .54);
+      wood.branch(point, size, size * taper, 6, 6, branchTint, repeat * 2.5, j * .15);
       middleWood?.branch(point, size, size * taper, 4, 5, branchTint, repeat * 2.5, j * .15);
       if (showDistant) distantWood?.branch(point, size, size * taper, 2, 4, branchTint, repeat * 2.5, j * .15);
-      if (bare) continue;
 
-      const spread = reach * (spruce ? .28 : pine ? .32 : .34);
+      const spread = reach * (pine ? .32 : .34);
       const tip = point(1).addScaledVector(radial, reach * .13);
       if (profile) tip.y -= reach * profile.droop * .16;
       sprig(point(pine ? .70 : .58), tip, sideways.clone().multiplyScalar(spread)
         .add(new THREE.Vector3(0, spread * .36, 0)), seed, showDistant);
 
       // Natural branchlets spread from the parent curve. Their pitch and placement differ by species.
-      const shoots = spruce ? 3 : 2;
+      const shoots = 2;
       for (let s = 0; s < shoots; s++) {
         const sign = (s + j) % 2 ? 1 : -1;
         const origin = point((pine ? .68 : .39) + s * (pine ? .15 : .17));
         const direction = radial.clone().multiplyScalar(.76).addScaledVector(sideways, sign * (.74 + (s % 2) * .27)).normalize();
         const length = reach * (pine ? .39 : .49 - s * .045);
-        const upward = reach * (pine ? .14 + s * .045 : -(profile?.droop ?? .78) * (.14 + s * .062));
+        const upward = reach * (pine ? .14 + s * .045 : -profile!.droop * (.14 + s * .062));
         const branchlet: Curve = t => origin.clone().addScaledVector(direction, length * t)
           .add(new THREE.Vector3(0, upward * t ** 1.65 + Math.sin(Math.PI * t) * length * .12, 0));
         wood.branch(branchlet, size * .28, size * .035, 3, 4, twigTint, repeat * 3, s * .21);
         middleWood?.branch(branchlet, size * .28, size * .035, 2, 3, twigTint, repeat * 3, s * .21);
-        const fan = new THREE.Vector3(-direction.z * spread * .72, spread * (spruce ? .54 + .14 * s : .40), direction.x * spread * .72);
+        const fan = new THREE.Vector3(-direction.z * spread * .72, spread * .40, direction.x * spread * .72);
         sprig(branchlet(.18), branchlet(1), fan, seed + s + 4, showDistant && (s < 2 || j % 2 === 0));
       }
 
@@ -482,7 +490,7 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
         const direction = new THREE.Vector3(Math.cos(turn), 0, Math.sin(turn));
         const rise = Math.tan(degToRad(assets.branchForkRise));
         const forkPoint: Curve = u => forkRoot.clone().addScaledVector(direction, forkReach * u)
-          .add(new THREE.Vector3(0, forkReach * (rise * u + (pine ? .18 : -(profile?.droop ?? .65) * .25) * u ** 2), 0));
+          .add(new THREE.Vector3(0, forkReach * (rise * u + (pine ? .18 : -profile!.droop * .25) * u ** 2), 0));
         const forkSize = size * lerp(1, taper, t ** .65) * .69;
         wood.branch(forkPoint, forkSize, forkSize * taper, 4, 5, branchTint, repeat * 2.8, k * .19);
         middleWood?.branch(forkPoint, forkSize, forkSize * taper, 2, 4, branchTint, repeat * 2.8, k * .19);
@@ -492,7 +500,6 @@ function treeGeometry(kind: TreeKind, variant: number, assets: AssetSettings, in
       }
     }
   }
-  if (spruce) sprig(bend(.88), bend(1.02), new THREE.Vector3(.019, 0, .015), 14671, true);
   if (pine) {
     sprig(bend(.90), bend(1.02), new THREE.Vector3(.021, .011, .012), 19271, true);
     sprig(bend(.91), bend(1.00).add(new THREE.Vector3(-.045, 0, .033)), new THREE.Vector3(.012, .027, .021), 18561, true);
@@ -888,10 +895,10 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       .replace('#include <map_fragment>', `#include <map_fragment>
         float barkLightness = dot(diffuseColor.rgb, vec3(.26,.63,.11));
         float lichen = smoothstep(.59,.83,surfaceNoise(vSprucePosition.xy*5.4 + vSprucePosition.z*.9));
-        vec3 greyBark = barkLightness * vec3(1.48,1.46,1.38) + lichen * vec3(.058,.072,.053);
+        vec3 scalyBark = barkLightness * vec3(1.50,1.24,1.05) + lichen * vec3(.058,.072,.053);
         float mossFoot = (1.0-smoothstep(.01,.075,vTrunkHeight)) * trunkMoss;
         vec3 mossFiber = texture2D(featherMoss,(vSprucePosition.xy + vSprucePosition.zy) * .72).rgb;
-        diffuseColor.rgb = mix(mix(diffuseColor.rgb, greyBark, .88), mossFiber, mossFoot*.84);
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb, scalyBark, .88), mossFiber, mossFoot*.84);
       `);
   };
   const birch = new THREE.MeshStandardMaterial({
@@ -1007,7 +1014,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
       const grove = noise(px * .038, pz * .039 + 8);
       if (pathDistance(px, pz) < 1.75 || waterRatio(px, pz) < 1.08 || keepClear(px,pz) || Math.hypot(px - 4.6, pz - 17) < 3.0 ||
         rng() > .64 + grove * .19 - opening(px, pz) * .55) continue;
-      const kind = rng() < .095 + opening(px, pz) * .38 ? birchAt(px, pz) : rng() < .22 - grove * .12 ? 1 : 0;
+      const kind = mixSpecies(px, pz, rng() < .095 + opening(px, pz) * .38 ? birchAt(px, pz) : rng() < .22 - grove * .12 ? 1 : 0);
       const young = rng() < .16;
       const size = young ? 1.1 + rng() * 5.3 : 9 + rng() * (kind === 1 ? 13 : 10) + grove * 2;
       const distant = Math.max(Math.abs(px), Math.abs(pz)) > 49;
@@ -1044,25 +1051,38 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
   }
   const habitat = makeHabitat(crowns);
 
-  const foliageMaterials = treeKinds.map(kind => {
+  function makeCrownAtlas(kind: Exclude<TreeKind, 'spruce'>) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
-    bakeCrownAtlas(canvas, kind, crownSettings(kind, assets));
+    bakeCrownAtlas(canvas, crownSettings(kind, assets));
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }
+  const foliageMaterials = treeKinds.map(kind => {
+    const map = kind === 'spruce' ? makeSpruceAtlas(crownSettings(kind, assets)) : makeCrownAtlas(kind);
     map.anisotropy = 4;
     const simple = foliage(kind, uniforms, treeMovement, foliageSway, false, map,
       treeLods.far);
+    // Spruce needles are far smaller than its shoots, so even near crowns take them from the atlas.
+    const solid = kind !== 'spruce', nearMap = solid ? null : map;
     return {
       simple,
       middle: foliage(kind, uniforms, treeMovement, foliageSway, false, map,
         treeLods.middle),
-      detailed: foliage(kind, uniforms, treeMovement, foliageSway, true, null,
+      detailed: foliage(kind, uniforms, treeMovement, foliageSway, solid, nearMap,
         treeLods.near),
-      preview: foliage(kind, uniforms, treeMovement, foliageSway, true),
+      preview: foliage(kind, uniforms, treeMovement, foliageSway, solid, nearMap),
       depth: new THREE.MeshDepthMaterial({ map, alphaTest: simple.alphaTest, side: THREE.DoubleSide }),
     };
   });
+  let spruceNeedles = assets;
+  /** Repaints the needles for a new asset set, or for a draft in the isolated preview. */
+  function paintSpruce(values: AssetSettings) {
+    if (foliageGeometryKeys.spruce.every(key => spruceNeedles[key] === values[key])) return;
+    spruceNeedles = values;
+    bakeSpruceAtlas(foliageMaterials[treeKinds.indexOf('spruce')].simple.map!, crownSettings('spruce', values));
+  }
   const barkMaterials = treeKinds.map(kind => {
     const source = kind === 'spruce' ? spruceBark : kind === 'pine' ? trunks : birch;
     const material = (lod?: Lod) => {
@@ -1401,6 +1421,7 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const specimen = new THREE.Group();
         const size = treeSize(kind, kind === 0 ? 15 : kind === 1 ? 14 : 12);
         const species = treeKinds[kind];
+        if (species === 'spruce') paintSpruce(draft);
         const foliageKeys = foliageGeometryKeys[isBirch(species) ? 'birch' : species];
         const geometryChanged = branchGeometryKeys.some(key => assets[key] !== draft[key])
           || foliageKeys.some(key => assets[key] !== draft[key]);
@@ -1442,11 +1463,13 @@ export function makeVegetation(uniforms: MaterialSettings, maps: {
         const leavesChanged = keys.some(key => previous[key] !== values[key]);
         if (branchChanged || leavesChanged) rebuildTrees(i);
         if (!leavesChanged) continue;
-        const texture = foliageMaterials[i].simple.map!;
-        bakeCrownAtlas(texture.image as HTMLCanvasElement, kind, crownSettings(kind, values));
-        texture.needsUpdate = true;
         shadowChanged = true;
+        if (kind === 'spruce') continue;
+        const texture = foliageMaterials[i].simple.map!;
+        bakeCrownAtlas(texture.image as HTMLCanvasElement, crownSettings(kind, values));
+        texture.needsUpdate = true;
       }
+      paintSpruce(values);
       foliageSway.value = values.foliageSway / 100;
       for (const [i, kind] of treeKinds.entries()) {
         const width = (kind === 'spruce' ? values.spruceWidth : kind === 'pine' ? values.pineWidth : values.birchWidth) / 100;

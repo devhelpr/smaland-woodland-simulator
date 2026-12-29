@@ -12,11 +12,25 @@ import * as THREE from 'three';
  */
 export const staticMotion = 8;
 
-/** Fog with a density that falls off with height, plus forward scattering toward the light. */
+/**
+ * Average share of the air between the trees that the sun reaches. Stands in for the shadow map where there is none:
+ * at low quality, in water reflections, and outside the area that a shadow map covers.
+ */
+export const meanVisibility = .25;
+
+/**
+ * Haze with a density that falls off with height. `atmosphereGlow` is the sunlight for materials that add its
+ * scattering themselves. It is zero while `volumetric-light.ts` adds that light with its shadows.
+ */
 export const atmosphereGLSL = /* glsl */ `
   uniform vec3 atmosphereSun, atmosphereGlow;
   // x: base height, y: falloff per metre
   uniform vec2 atmosphereShape;
+
+  /** Density at a height, relative to the density at the base. */
+  float atmosphereDensity(float height) {
+    return exp(-clamp((height - atmosphereShape.x) * atmosphereShape.y, -.35, 6.0));
+  }
 
   float atmosphereTransmittance(vec3 ray, float eyeHeight, float density) {
     float travel = length(ray);
@@ -32,11 +46,16 @@ export const atmosphereGLSL = /* glsl */ `
     return exp(-thickness * thickness);
   }
 
+  float henyeyGreenstein(float alignment, float g) {
+    return (1.0 - g*g) / (12.5663706 * pow(max(1.0 + g*g - 2.0*g*alignment, .0001), 1.5));
+  }
+  /** Share of the light that mist scatters toward the eye, per steradian. Mostly forward, with a broad base. */
+  float atmospherePhase(float alignment) {
+    return .7 * henyeyGreenstein(alignment, .76) + .3 * henyeyGreenstein(alignment, .2);
+  }
+
   vec3 atmosphereInscatter(vec3 ray, vec3 haze) {
-    float alignment = dot(ray, atmosphereSun) / max(length(ray), .001);
-    // Henyey-Greenstein lobe with g = .72, normalized to one toward the light.
-    float lobe = pow(.0784 / max(1.5184 - 1.44 * alignment, .0784), 1.5);
-    return haze + atmosphereGlow * lobe;
+    return haze + atmosphereGlow * atmospherePhase(dot(ray, atmosphereSun) / max(length(ray), .001));
   }
 `;
 
@@ -247,7 +266,7 @@ export function makeFrameUniforms(renderer: THREE.WebGLRenderer) {
   const usedNames = new WeakMap<THREE.WebGLProgram, typeof names>();
   return {
     values,
-    upload() {
+    upload(only?: keyof typeof values) {
       for (const program of renderer.info.programs ?? []) {
         let used = usedNames.get(program);
         if (!used) {
@@ -255,10 +274,10 @@ export function makeFrameUniforms(renderer: THREE.WebGLRenderer) {
           used = names.filter(name => name in map);
           usedNames.set(program, used);
         }
-        if (!used.length) continue;
+        if (!used.length || (only && !used.includes(only))) continue;
         renderer.state.useProgram(glProgram(program));
         const uniforms = programUniforms(program);
-        for (const name of used) uniforms.setValue(gl, name, values[name]);
+        for (const name of only ? [only] : used) uniforms.setValue(gl, name, values[name]);
       }
     },
   };

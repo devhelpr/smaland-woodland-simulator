@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { LoadingProgress } from '../ui/shell';
 import { createWorld } from '../world/create-world';
-import { lake } from '../world/terrain';
+import { heightAt, lake } from '../world/terrain';
 import { auroraDefaults } from './aurora';
 import { makeColorGrade } from './color-grade';
 import { makeEnvironment } from './environment';
@@ -10,6 +10,7 @@ import { afterglowDirection, highCloudDefaults } from './high-clouds';
 import { makePipeline } from './pipeline';
 import { makeSky } from './sky';
 import { makeSnow } from './snow';
+import { makeAirShadow } from './volumetric-light';
 import { weather, type EnvironmentSettings, type NightMode, type Quality, type Setting, type SkyMode, type WeatherPreset } from './weather';
 
 /** Full direct sunlight. The remaining light arrives through the environment map. */
@@ -19,13 +20,13 @@ interface NightLight {
   /** Moonlight, or the brightest part of the twilight sky. */
   key: string; strength: number; direction: THREE.Vector3;
   fill: string; fillStrength: number; environment: number;
-  haze: string; hazeStrength: number; fog: string;
+  fog: string;
 }
 const moonlight: NightLight = {
   key: '#d4e2ff', strength: 1.05, direction: moonDirection,
   // The sky supplies part of the fill as image-based light. Starlight alone is too dim to walk by.
   fill: '#a0b6d6', fillStrength: .37, environment: 1.6,
-  haze: '#9fb8e8', hazeStrength: .012, fog: '#101a2b',
+  fog: '#101a2b',
 };
 const nightLights: Record<NightMode, NightLight> = {
   clearNight: moonlight,
@@ -34,7 +35,7 @@ const nightLights: Record<NightMode, NightLight> = {
   nacreous: {
     key: '#ffc3a6', strength: .7, direction: afterglowDirection,
     fill: '#a8b8d4', fillStrength: .5, environment: 1.5,
-    haze: '#c9b0a4', hazeStrength: .02, fog: '#303c50',
+    fog: '#303c50',
   },
 };
 type Position = { x: number; z: number };
@@ -63,10 +64,8 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   const environment = makeEnvironment(renderer, skydome.dome, skydome.setCapture);
   const runnerEnvironment = environment.backdrop({ zenith: '#b9cbd6', horizon: '#93a08c', ground: '#35311f' });
   const studioEnvironment = environment.backdrop({ zenith: '#aeb8c4', horizon: '#8b8d88', ground: '#4b4740', softbox: 1.6 });
-  const hazeGlow = new THREE.Color(), shaftLight = new THREE.Color();
   // Mist gathers above the water and in low ground.
   const hazeShape = new THREE.Vector2(lake.level, .055);
-  const runnerGlow = new THREE.Color('#ffdf9f').multiplyScalar(.08), runnerShafts = new THREE.Color('#ffe2ab').multiplyScalar(.045);
   const ambientLight = new THREE.HemisphereLight('#e4ebd9', '#756a40', 1.26);
   const sun = new THREE.DirectionalLight('#ffdaad', 2.3);
   sun.castShadow = true;
@@ -81,6 +80,9 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
   moon.castShadow = true;
   moon.shadow.copy(sun.shadow);
   moon.visible = false;
+  const airShadow = makeAirShadow(renderer);
+  const airCenter = new THREE.Vector3();
+  let airShadowDirty = true;
   scene.add(skydome.dome, ambientLight, sun, sun.target, moon, moon.target);
 
   const camera = new THREE.PerspectiveCamera(64, 1, .068, 148);
@@ -123,6 +125,8 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     light.target.position.set(player.x + direction.x * reach, 6, player.z - 7 + direction.z * reach);
     light.position.copy(light.target.position).addScaledVector(direction, 64);
     renderer.shadowMap.needsUpdate = true;
+    airShadow.aim(airCenter.set(player.x, heightAt(player.x, player.z), player.z), direction);
+    airShadowDirty = true;
   }
 
   function applyLighting(mood: WeatherPreset, atmosphere: WeatherPreset['settings'], skyMode: SkyMode) {
@@ -141,8 +145,6 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
       ambientLight.groundColor.set('#555868');
       ambientLight.intensity = night.fillStrength;
       scene.environmentIntensity = night.environment;
-      hazeGlow.set(night.haze).multiplyScalar(night.hazeStrength);
-      shaftLight.set('#a9c0ee').multiplyScalar(.012);
       fog.color.set(night.fog);
       fog.density = .003 + atmosphere.fog * .00012;
       water.setLight(0, true);
@@ -169,9 +171,6 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     ambientLight.intensity = fill * THREE.MathUtils.lerp(.46, .22, THREE.MathUtils.smoothstep(atmosphere.sun, 6, 29));
     // A low sun leaves most of the sky dim, so expose the environment for the shaded forest floor.
     scene.environmentIntensity = fill * THREE.MathUtils.lerp(2.1, .78, THREE.MathUtils.smoothstep(atmosphere.sun, 6, 29));
-    const mistiness = atmosphere.fog / 100;
-    hazeGlow.copy(sun.color).multiplyScalar(light * peak * (.08 + .18 * mistiness));
-    shaftLight.copy(sun.color).multiplyScalar(light * peak * (.03 + .17 * mistiness));
   }
 
   function applyEnvironment(settings: EnvironmentSettings, player: Position, inAdventure: boolean, changed?: Setting) {
@@ -225,7 +224,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
 
   function invalidateAssets({ shadowChanged, detailChanged }: ReturnType<typeof forest.setAssets>) {
     if (detailChanged) detailDirty = true;
-    if (shadowChanged) renderer.shadowMap.needsUpdate = true;
+    if (shadowChanged) renderer.shadowMap.needsUpdate = airShadowDirty = true;
   }
 
   function advanceTime(delta: number) {
@@ -275,11 +274,20 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     camera.updateWorldMatrix(true, false);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     culling.update(camera, renderer.getDrawingBufferSize(imageSize).y, water.inView(camera) ? lake.level : null);
-    culling.castShadows(renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate);
+    // Draw the two shadow maps in separate frames to spread the work.
+    const drawAirShadow = airShadowDirty && renderer.shadowMap.enabled && !renderer.shadowMap.needsUpdate;
+    culling.castShadows(renderer.shadowMap.enabled && (renderer.shadowMap.needsUpdate || drawAirShadow));
     pipeline.render({
-      scene, camera, delta, light: settings.nightMode ? moon : sun, glow: hazeGlow, shafts: shaftLight,
+      scene, camera, delta, light: settings.nightMode ? moon : sun, airShadow: airShadow.shadow,
+      scattering: settings.nightMode ? .5 : weather[inAdventure ? 'goldenHour' : settings.preset].scattering,
       night: settings.nightMode, time: uniforms.time.value, waterLevel: lake.level, hazeShape, overlay: snow.layer,
-      prepare: () => water.prepareReflection(renderer, scene, camera),
+      prepare() {
+        if (drawAirShadow) {
+          airShadow.render(scene, camera);
+          airShadowDirty = false;
+        }
+        water.prepareReflection(renderer, scene, camera);
+      },
     });
     culling.castShadows(false);
   }
@@ -294,7 +302,7 @@ export async function makeForestView(app: HTMLElement, canvas: HTMLCanvasElement
     renderer.toneMappingExposure = exposure;
     scene.environment = runnerEnvironment;
     scene.environmentIntensity = .62;
-    pipeline.render({ scene, camera: runnerCamera, delta, light, glow: runnerGlow, shafts: runnerShafts, travel });
+    pipeline.render({ scene, camera: runnerCamera, delta, light, scattering: .3, travel });
   }
 
   return {

@@ -1,6 +1,6 @@
 # Småland Bossimulator
 
-Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen van Småland. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd.
+Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen van Småland. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd. De helft van de bomen is fijnspar (*Picea abies*), de rest is den en berk. De groeivorm en de naalden van de fijnspar zijn gebaseerd op [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) (MIT).
 
 ## Starten
 
@@ -17,7 +17,7 @@ Open de localhost-URL die Vite toont. Voor een productiebuild gebruik je `npm ru
 - Houd **Shift** ingedrukt om te rennen. Gebruik **Esc** om te pauzeren en **R** om terug te keren naar het startpunt.
 - Gebruik op een aanraakscherm de pijltjes om te lopen en sleep over het beeld om te kijken.
 - Kies **Golden hour** in **Bosinstellingen** voor laag, warm zonlicht en lange schaduwen. Met **Bekijk zonsondergang** ga je naar de oostoever, met zicht op de zon boven het meer. Met **Wolken** stel je de bewolking in. De zonhoogte en de wind veranderen ook hoe de lucht eruitziet.
-- Onder **Zon & lucht** dimt **Direct zonlicht** het licht op het landschap. **Zonnegloed** regelt de helderheid van de zon en haar halo. Met **Donkerte bovenlucht** wordt de lucht sneller donkerder boven de horizon. **Oranje horizon** regelt de sterkte van de warme band bij de horizon.
+- Onder **Zon & lucht** dimt **Direct zonlicht** het licht op het landschap. **Zonnegloed** regelt de helderheid van de zonneschijf. De gloed en lichtbundels rond de zon ontstaan doordat de nevel het zonlicht verstrooit. Meer **Mist** maakt ze sterker. Bij lage beeldkwaliteit zie je geen losse bundels. Met **Donkerte bovenlucht** wordt de lucht sneller donkerder boven de horizon. **Oranje horizon** regelt de sterkte van de warme band bij de horizon.
 - **Luchtwaas (turbiditeit)** regelt hoe sterk de atmosfeer zonlicht verstrooit en verzwakt. Een lage stand geeft heldere lucht. Het effect op de kleur van zonlicht is het sterkst als de zon laag staat.
 - **Herfst · Golden hour** kleurt de berken en ondergroei, voegt bladstrooisel toe en geeft het meer rustig water. Volg het zijpad naar de oever of kies **Naar het meer** in het startscherm.
 - Kies **Heldere nacht** in **Bosinstellingen** voor sterren en volle maan, of **Noorderlicht** voor bewegende lichtgordijnen aan de noordelijke hemel. Tijdens het lopen zet je de zaklamp aan of uit met **F** of met de zaklampknop op het aanraakscherm. Klik nogmaals op de actieve nachtstand om terug te keren naar je vorige lichtinstellingen.

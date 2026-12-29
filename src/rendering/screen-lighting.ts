@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { atmosphereGLSL, staticMotion } from './shader-library';
+import { atmosphereGLSL, meanVisibility, staticMotion } from './shader-library';
+import { airReach, volumetricLightGLSL } from './volumetric-light';
 
 export const fullscreenVertex = /* glsl */ `
   varying vec2 vUv;
@@ -45,7 +46,7 @@ export const motionGLSL = /* glsl */ `
  * Half-resolution pass with three lighting terms and linear depth:
  *   r  ground-truth ambient occlusion
  *   g  contact shadow, marched toward the main light through the depth buffer
- *   b  lit fraction of the air in front of the surface, read from the shadow map
+ *   b  sunlight scattered by the air in front of the surface, ray marched through its shadow map
  */
 export function makeOcclusionMaterial() {
   return new THREE.ShaderMaterial({
@@ -58,19 +59,24 @@ export function makeOcclusionMaterial() {
       depthMap: { value: null }, lens: { value: new THREE.Vector4() }, lensDepth: { value: new THREE.Vector2() },
       pixel: { value: new THREE.Vector2() }, phase: { value: 0 },
       lightDirection: { value: new THREE.Vector3() },
-      lit: { value: false }, shafts: { value: false },
-      viewToWorld: { value: new THREE.Matrix4() }, shadowMatrix: { value: new THREE.Matrix4() },
-      shadowMap: { value: null },
+      lit: { value: false }, sunlitAir: { value: false },
+      viewRotation: { value: new THREE.Matrix3() }, eye: { value: new THREE.Vector3() },
+      airShadow: { value: null }, airShadowMatrix: { value: new THREE.Matrix4() }, airDensity: { value: 0 },
+      atmosphereSun: { value: new THREE.Vector3() }, atmosphereGlow: { value: new THREE.Vector3() },
+      atmosphereShape: { value: new THREE.Vector2() },
     },
-    defines: { SLICES: 2, STEPS: 4, CONTACT_STEPS: 8, SHAFT_STEPS: 8 },
+    defines: { SLICES: 2, STEPS: 4, CONTACT_STEPS: 8, AIR_STEPS: 20,
+      AIR_REACH: airReach.toFixed(1), MEAN_VISIBILITY: meanVisibility.toFixed(2) },
     fragmentShader: /* glsl */ `
       ${depthGLSL}
+      ${atmosphereGLSL}
+      ${volumetricLightGLSL}
       uniform vec2 pixel;
       uniform float phase;
       uniform vec3 lightDirection;
-      uniform bool lit, shafts;
-      uniform highp mat4 viewToWorld, shadowMatrix;
-      uniform highp sampler2DShadow shadowMap;
+      uniform bool lit, sunlitAir;
+      uniform mat3 viewRotation;
+      uniform vec3 eye;
       varying vec2 vUv;
       const float PI_HALF = 1.5707963;
 
@@ -153,22 +159,6 @@ export function makeOcclusionMaterial() {
         return 1.0 - shade * (1.0 - smoothstep(18.0, 34.0, range));
       }
 
-      float litAir(vec3 center, float offset) {
-        const float reach = 38.0;
-        vec3 ray = center * min(1.0, reach / length(center));
-        float light = 0.0, total = 0.0;
-        for (int i = 0; i < SHAFT_STEPS; i++) {
-          float travel = (float(i) + offset) / float(SHAFT_STEPS);
-          vec4 world = viewToWorld * vec4(ray * travel, 1.0);
-          vec3 lookup = (shadowMatrix * world).xyz;
-          bool inside = all(greaterThan(lookup, vec3(0.0))) && all(lessThan(lookup, vec3(1.0)));
-          float weight = 1.0 - .55 * travel;
-          light += weight * (inside ? texture(shadowMap, lookup) : .55);
-          total += weight;
-        }
-        return light / total;
-      }
-
       void main() {
         float depth = textureLod(depthMap, vUv, 0.0).r;
         float range = viewDepth(min(depth, .9999999));
@@ -182,13 +172,14 @@ export function makeOcclusionMaterial() {
           ambient = mix(ambientVisibility(center, normal, turn, offset), 1.0, smoothstep(45.0, 80.0, range));
           if (lit) contact = contactVisibility(center, normal, offset);
         }
-        gl_FragColor = vec4(ambient, contact, shafts ? litAir(center, offset) : 0.0, min(range, 6.0e4));
+        float air = sunlitAir ? scatteredSunlight(eye, viewRotation * center, offset) : 0.0;
+        gl_FragColor = vec4(ambient, contact, air, min(range, 6.0e4));
       }
     `,
   });
 }
 
-/** Applies occlusion to its own light component, below the haze, and adds the light shafts. */
+/** Applies occlusion to its own light component, below the haze, and adds the sunlight scattered by the air. */
 export function makeLightingMaterial() {
   return new THREE.ShaderMaterial({
     name: 'Lighting composite',
@@ -202,7 +193,7 @@ export function makeLightingMaterial() {
       halfSize: { value: new THREE.Vector2() },
       viewRotation: { value: new THREE.Matrix3() }, eye: { value: new THREE.Vector3() },
       haze: { value: new THREE.Color() }, hazeDensity: { value: 0 }, waterLevel: { value: -1000 },
-      shaftLight: { value: new THREE.Color() },
+      sunlight: { value: new THREE.Color() },
       atmosphereSun: { value: new THREE.Vector3() }, atmosphereGlow: { value: new THREE.Vector3() },
       atmosphereShape: { value: new THREE.Vector2() },
     },
@@ -213,7 +204,7 @@ export function makeLightingMaterial() {
       uniform highp sampler2D lightingMap;
       uniform vec2 halfSize;
       uniform mat3 viewRotation;
-      uniform vec3 eye, haze, shaftLight;
+      uniform vec3 eye, haze, sunlight;
       uniform float hazeDensity, waterLevel;
       varying vec2 vUv;
 
@@ -247,12 +238,10 @@ export function makeLightingMaterial() {
           // The depth below a water surface belongs to the lakebed, not to the visible reflection.
           dimmed *= smoothstep(-.14, .02, eye.y + ray.y - waterLevel);
           float transmittance = hazeDensity > 0.0 ? atmosphereTransmittance(ray, eye.y, hazeDensity) : 1.0;
-          vec3 air = hazeDensity > 0.0 ? atmosphereInscatter(ray, haze) * (1.0 - transmittance) : vec3(0.0);
+          vec3 air = hazeDensity > 0.0 ? haze * (1.0 - transmittance) : vec3(0.0);
           color -= max(color - air, 0.0) * clamp(dimmed, 0.0, 1.0);
         }
-        float alignment = dot(normalize(ray), atmosphereSun);
-        float lobe = .03 + .97 * pow(.2116 / max(1.2916 - 1.08 * alignment, .2116), 1.5);
-        color += shaftLight * lobe * terms.b * terms.b * (1.0 - exp(-min(range, 38.0) * .045));
+        color += sunlight * terms.b * atmospherePhase(dot(normalize(ray), atmosphereSun));
         gl_FragColor = vec4(max(color, 0.0), 1.0);
       }
     `,

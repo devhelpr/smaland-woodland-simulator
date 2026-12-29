@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { randomFrom } from '../world/terrain';
-import type { TreeKind } from './tree-types';
 import type { Curve } from './tree-wood';
 
 export type PlantKind = 'fern' | 'bilberry' | 'grass' | 'moss';
@@ -80,7 +79,7 @@ function foliageMesh() {
   }
 
   function needle(base: THREE.Vector3, tip: THREE.Vector3, sideways: THREE.Vector3, width: number,
-    tint: THREE.Color, solid: boolean) {
+    tint: THREE.Color) {
     const axis = tip.clone().sub(base);
     const side = sideways.clone().cross(axis).normalize();
     const up = axis.clone().cross(side).normalize();
@@ -91,7 +90,6 @@ function foliageMesh() {
     const ridge = vertex(shoulder.addScaledVector(up, width * .90), tint, 1.04);
     const point = vertex(tip, tint, 1.10);
     indices.push(root, left, ridge, root, ridge, right, left, point, ridge, ridge, point, right);
-    if (solid) indices.push(root, right, left, left, right, point);
   }
 
   function berry(center: THREE.Vector3, radius: number, color: THREE.Color) {
@@ -126,10 +124,10 @@ type LeafProfile = { hue: number; leafSize: number; leafRoundness: number; teeth
 type CrownSettings = { length: number; width: number; density: number; birch?: LeafProfile };
 type Twig = (curve: Curve, radius: number, sections: number) => void;
 
-export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwig?: Twig) {
+/** Crowns of birch, and of pine when no leaf profile is given. spruce-geometry.ts builds the spruce. */
+export function makeCrownFoliage(settings: CrownSettings, addTwig?: Twig) {
   const mesh = foliageMesh();
   const { length, width, density, birch } = settings;
-  const pine = kind === 'pine';
   const petiole = new THREE.Color('#676336');
 
   function sprig(start: THREE.Vector3, end: THREE.Vector3, transverse: THREE.Vector3, seed: number) {
@@ -146,7 +144,7 @@ export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwi
       .addScaledVector(lift, Math.sin(Math.PI * t) * bow);
     addTwig?.(shoot, span * (birch ? .010 : .014), 3);
 
-    const laterals = pine ? 2 : 3;
+    const laterals = birch ? 3 : 2;
     for (let j = 0; j <= laterals; j++) {
       const sign = j % 2 ? 1 : -1;
       const t = .17 + j * (.57 / laterals) + rng() * .09;
@@ -154,14 +152,14 @@ export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwi
       const root = shoot(t);
       const tip = axial ? end : shoot(Math.min(.96, t + (birch ? .19 : .24) + rng() * .15))
         .addScaledVector(side, sign * spread * (.53 + rng() * .65))
-        .addScaledVector(lift, spread * (rng() - .48) * (pine ? 1.4 : .88));
-      if (!axial) tip.y -= spread * (birch ? .38 : pine ? .08 : .48) * (.7 + rng() * .65);
+        .addScaledVector(lift, spread * (rng() - .48) * (birch ? .88 : 1.4));
+      if (!axial) tip.y -= spread * (birch ? .38 : .08) * (.7 + rng() * .65);
       const ray = tip.clone().sub(root);
       const twig: Curve = s => root.clone().addScaledVector(ray, s)
         .addScaledVector(lift, Math.sin(Math.PI * s) * ray.length() * .12);
       if (!axial) addTwig?.(twig, span * (birch ? .0041 : .0054), 2);
 
-      const count = Math.round((birch ? 7 : pine ? 10 : 13) * density * (axial ? 1.15 : 1));
+      const count = Math.round((birch ? 7 : 10) * density * (axial ? 1.15 : 1));
       for (let i = 0; i < count; i++) {
         const progress = .14 + (i + rng() * .82) / count * .84;
         const attachment = axial ? shoot(THREE.MathUtils.lerp(t, 1, progress)) : twig(progress);
@@ -171,7 +169,7 @@ export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwi
         const normal = forward.clone().cross(lateral).normalize();
         const outward = lateral.clone().multiplyScalar(Math.cos(rotation)).addScaledVector(normal, Math.sin(rotation));
         const growth = (.76 + rng() * .65) * (1.05 - progress * .28);
-        const green = mesh.shade((birch?.hue ?? (pine ? 94 : 106)) + 12 * rng() - 4 * progress,
+        const green = mesh.shade((birch?.hue ?? 94) + 12 * rng() - 4 * progress,
           (birch ? .32 : .23) + rng() * .18, (birch ? .30 : .22) + rng() * .13 + progress * .055);
         if (birch) {
           const blade = Math.min(.0115, span * .18) * birch.leafSize * length * growth;
@@ -187,15 +185,12 @@ export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwi
           mesh.leaf(stem, leafTip, across, bladeWidth, bladeWidth * (.23 + rng() * .48), green,
             birch.leafRoundness, birch.teeth > .25, curl, 0, twist);
         } else {
-          const blade = Math.min(pine ? .0096 : .0065, span * (pine ? .23 : .17)) * length * growth;
-          const needles = pine ? 2 : 1;
-          for (let n = 0; n < needles; n++) {
-            const diverge = pine ? (n === 0 ? -.19 : .19) : 0;
+          const blade = Math.min(.0096, span * .23) * length * growth;
+          for (const diverge of [-.19, .19]) {
             const direction = outward.clone().addScaledVector(normal, diverge)
-              .addScaledVector(forward, (pine ? .8 : .4) / forward.length()).normalize();
+              .addScaledVector(forward, .8 / forward.length()).normalize();
             const tip = attachment.clone().addScaledVector(direction, blade * (.87 + rng() * .22));
-            mesh.needle(attachment, tip, normal.clone().addScaledVector(lateral, .37),
-              blade * width * (pine ? .040 : .082), green, !pine);
+            mesh.needle(attachment, tip, normal.clone().addScaledVector(lateral, .37), blade * width * .040, green);
           }
         }
       }
@@ -205,14 +200,14 @@ export function makeCrownFoliage(kind: TreeKind, settings: CrownSettings, addTwi
   return { sprig, finish: mesh.finish };
 }
 
-export function bakeCrownAtlas(canvas: HTMLCanvasElement, kind: TreeKind, settings: CrownSettings) {
+export function bakeCrownAtlas(canvas: HTMLCanvasElement, settings: CrownSettings) {
   const context = canvas.getContext('2d')!;
   const { width, height } = canvas;
   context.clearRect(0, 0, width, height);
   if (settings.density === 0) return;
-  const foliage = makeCrownFoliage(kind, settings);
+  const foliage = makeCrownFoliage(settings);
   // Project a cluster of the same modeled shoots into two stacked atlas cells.
-  const count = settings.birch ? 6 : kind === 'spruce' ? 14 : 11;
+  const count = settings.birch ? 6 : 11;
   const rng = randomFrom(29691);
   for (let i = 0; i < count; i++) {
     const spread = .039 + rng() * .013;

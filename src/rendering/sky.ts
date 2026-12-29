@@ -145,8 +145,6 @@ export function makeSky(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vecto
         float edge = clamp(fwidth(solarDistance)*.7, .0001, .003);
         float disk = (1.0 - smoothstep(radius-edge, radius+edge, solarDistance)) * step(0.0, ray.y);
         float limb = sqrt(max(0.0, 1.0 - pow(solarDistance / radius, 2.0)));
-        float halo = pow(max(dot(ray, apparentSun), 0.0), 480.0);
-        skyColor += solarRadiance * light * halo * .16;
         float transmission = 1.0;
 
         if (height > .012 && cloudCover > 0.0) {
