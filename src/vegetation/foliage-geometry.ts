@@ -5,43 +5,38 @@ import type { Curve } from './tree-wood';
 export type PlantKind = 'fern' | 'bilberry' | 'grass' | 'moss';
 
 function foliageMesh() {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = [], uv: number[] = [];
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   const tint = new THREE.Color();
-  const vertex = (point: THREE.Vector3, color: THREE.Color, shade = 1, u = -2, v = 0) => {
+  const vertex = (point: THREE.Vector3, color: THREE.Color, shade = 1) => {
     const index = positions.length / 3;
     positions.push(point.x, point.y, point.z);
-    uv.push(u, v);
     colors.push(color.r * shade, color.g * shade, color.b * shade);
     return index;
   };
 
   function leaf(base: THREE.Vector3, tip: THREE.Vector3, sideways: THREE.Vector3, width: number,
     cup: number, color: THREE.Color, oval = .58, notched = false,
-    curl = new THREE.Vector3(), dry = 0, twist = 0) {
+    curl = new THREE.Vector3(), dry = 0) {
     const axis = tip.clone().sub(base);
     const side = sideways.clone().addScaledVector(axis, -sideways.dot(axis) / axis.lengthSq()).normalize();
     const normal = axis.clone().cross(side).normalize();
-    const along = axis.clone().normalize();
     const sections = notched ? [.23, .38, .52, .67, .79]
-      : twist !== 0 ? [.22, .50, .78] : oval < .5 ? [.17, .38, .62, .81] : [.30, .63];
-    let previous = twist ? vertex(base, color, .77, .5, 0) : vertex(base, color, .77);
+      : oval < .5 ? [.17, .38, .62, .81] : [.30, .63];
+    let previous = vertex(base, color, .77);
     for (const [i, t] of sections.entries()) {
       const mid = base.clone().addScaledVector(axis, t).addScaledVector(curl, Math.sin(t * Math.PI));
       const edge = width * Math.sin(t * Math.PI) ** oval * (notched && i % 2 ? .73 : 1);
       const shade = 1 - t * .21;
-      const angle = twist * t ** 1.3;
-      const across = twist ? side.clone().applyAxisAngle(along, angle) : side;
-      const ridge = twist ? normal.clone().applyAxisAngle(along, angle) : normal;
-      const center = vertex(mid.clone().addScaledVector(ridge, cup * Math.sin(t * Math.PI)), color, shade, twist ? .5 : -2, t);
-      const left = vertex(mid.clone().addScaledVector(across, edge), color, shade * .79, twist ? 0 : -2, t);
-      const right = vertex(mid.addScaledVector(across, -edge), color, shade * .91, twist ? 1 : -2, t);
+      const center = vertex(mid.clone().addScaledVector(normal, cup * Math.sin(t * Math.PI)), color, shade);
+      const left = vertex(mid.clone().addScaledVector(side, edge), color, shade * .79);
+      const right = vertex(mid.addScaledVector(side, -edge), color, shade * .91);
       if (i === 0) indices.push(previous, left, center, previous, center, right);
       else indices.push(previous, previous + 1, center, previous + 1, left, center,
         previous + 2, previous, center, previous + 2, center, right);
       previous = center;
     }
     const aged = dry > 0 ? color.clone().lerp(new THREE.Color('#9e8852'), dry) : color;
-    const end = vertex(tip, aged, .92, twist ? .5 : -2, 1);
+    const end = vertex(tip, aged, .92);
     indices.push(previous, previous + 1, end, previous + 2, previous, end);
   }
 
@@ -112,7 +107,6 @@ function foliageMesh() {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geometry.setIndex(indices);
       geometry.computeVertexNormals();
       return geometry;
@@ -120,15 +114,13 @@ function foliageMesh() {
   };
 }
 
-type LeafProfile = { hue: number; leafSize: number; leafRoundness: number; teeth: number };
-type CrownSettings = { length: number; width: number; density: number; birch?: LeafProfile };
+type CrownSettings = { length: number; width: number; density: number };
 type Twig = (curve: Curve, radius: number, sections: number) => void;
 
-/** Crowns of birch, and of pine when no leaf profile is given. spruce-geometry.ts builds the spruce. */
+/** The pine crown. Spruce and birch have their own files. */
 export function makeCrownFoliage(settings: CrownSettings, addTwig?: Twig) {
   const mesh = foliageMesh();
-  const { length, width, density, birch } = settings;
-  const petiole = new THREE.Color('#676336');
+  const { length, width, density } = settings;
 
   function sprig(start: THREE.Vector3, end: THREE.Vector3, transverse: THREE.Vector3, seed: number) {
     const rng = randomFrom(seed);
@@ -142,56 +134,41 @@ export function makeCrownFoliage(settings: CrownSettings, addTwig?: Twig) {
     const bow = span * (.07 + rng() * .10);
     const shoot: Curve = t => start.clone().addScaledVector(axis, t)
       .addScaledVector(lift, Math.sin(Math.PI * t) * bow);
-    addTwig?.(shoot, span * (birch ? .010 : .014), 3);
+    addTwig?.(shoot, span * .014, 3);
 
-    const laterals = birch ? 3 : 2;
+    const laterals = 2;
     for (let j = 0; j <= laterals; j++) {
       const sign = j % 2 ? 1 : -1;
       const t = .17 + j * (.57 / laterals) + rng() * .09;
       const axial = j === laterals;
       const root = shoot(t);
-      const tip = axial ? end : shoot(Math.min(.96, t + (birch ? .19 : .24) + rng() * .15))
+      const tip = axial ? end : shoot(Math.min(.96, t + .24 + rng() * .15))
         .addScaledVector(side, sign * spread * (.53 + rng() * .65))
-        .addScaledVector(lift, spread * (rng() - .48) * (birch ? .88 : 1.4));
-      if (!axial) tip.y -= spread * (birch ? .38 : .08) * (.7 + rng() * .65);
+        .addScaledVector(lift, spread * (rng() - .48) * 1.4);
+      if (!axial) tip.y -= spread * .08 * (.7 + rng() * .65);
       const ray = tip.clone().sub(root);
       const twig: Curve = s => root.clone().addScaledVector(ray, s)
         .addScaledVector(lift, Math.sin(Math.PI * s) * ray.length() * .12);
-      if (!axial) addTwig?.(twig, span * (birch ? .0041 : .0054), 2);
+      if (!axial) addTwig?.(twig, span * .0054, 2);
 
-      const count = Math.round((birch ? 7 : 10) * density * (axial ? 1.15 : 1));
+      const count = Math.round(10 * density * (axial ? 1.15 : 1));
       for (let i = 0; i < count; i++) {
         const progress = .14 + (i + rng() * .82) / count * .84;
         const attachment = axial ? shoot(THREE.MathUtils.lerp(t, 1, progress)) : twig(progress);
-        const rotation = i * (birch ? Math.PI * .93 : 2.39996) + j * .62 + rng() * .5;
+        const rotation = i * 2.39996 + j * .62 + rng() * .5;
         const forward = axial ? axis : ray;
         const lateral = side.clone().addScaledVector(forward, -side.dot(forward) / forward.lengthSq()).normalize();
         const normal = forward.clone().cross(lateral).normalize();
         const outward = lateral.clone().multiplyScalar(Math.cos(rotation)).addScaledVector(normal, Math.sin(rotation));
         const growth = (.76 + rng() * .65) * (1.05 - progress * .28);
-        const green = mesh.shade((birch?.hue ?? 94) + 12 * rng() - 4 * progress,
-          (birch ? .32 : .23) + rng() * .18, (birch ? .30 : .22) + rng() * .13 + progress * .055);
-        if (birch) {
-          const blade = Math.min(.0115, span * .18) * birch.leafSize * length * growth;
-          const direction = outward.clone().addScaledVector(forward, .28 / forward.length()).normalize();
-          const stem = attachment.clone().addScaledVector(direction, blade * .28);
-          const leafTip = stem.clone().addScaledVector(direction, blade);
-          leafTip.y -= blade * (.12 + rng() * .36);
-          const across = direction.clone().cross(forward).normalize().addScaledVector(normal, (rng() - .5) * .5);
-          mesh.spike(attachment, stem, across, blade * .045, petiole);
-          const bladeWidth = blade * width * birch.leafRoundness * .46;
-          const curl = normal.clone().multiplyScalar(blade * (rng() * .25 - .12));
-          const twist = (rng() > .5 ? 1 : -1) * (.22 + rng() * .80);
-          mesh.leaf(stem, leafTip, across, bladeWidth, bladeWidth * (.23 + rng() * .48), green,
-            birch.leafRoundness, birch.teeth > .25, curl, 0, twist);
-        } else {
-          const blade = Math.min(.0096, span * .23) * length * growth;
-          for (const diverge of [-.19, .19]) {
-            const direction = outward.clone().addScaledVector(normal, diverge)
-              .addScaledVector(forward, .8 / forward.length()).normalize();
-            const tip = attachment.clone().addScaledVector(direction, blade * (.87 + rng() * .22));
-            mesh.needle(attachment, tip, normal.clone().addScaledVector(lateral, .37), blade * width * .040, green);
-          }
+        const green = mesh.shade(94 + 12 * rng() - 4 * progress,
+          .23 + rng() * .18, .22 + rng() * .13 + progress * .055);
+        const blade = Math.min(.0096, span * .23) * length * growth;
+        for (const diverge of [-.19, .19]) {
+          const direction = outward.clone().addScaledVector(normal, diverge)
+            .addScaledVector(forward, .8 / forward.length()).normalize();
+          const tip = attachment.clone().addScaledVector(direction, blade * (.87 + rng() * .22));
+          mesh.needle(attachment, tip, normal.clone().addScaledVector(lateral, .37), blade * width * .040, green);
         }
       }
     }
@@ -207,7 +184,7 @@ export function bakeCrownAtlas(canvas: HTMLCanvasElement, settings: CrownSetting
   if (settings.density === 0) return;
   const foliage = makeCrownFoliage(settings);
   // Project a cluster of the same modeled shoots into two stacked atlas cells.
-  const count = settings.birch ? 6 : 11;
+  const count = 11;
   const rng = randomFrom(29691);
   for (let i = 0; i < count; i++) {
     const spread = .039 + rng() * .013;
@@ -251,11 +228,9 @@ export function bakeCrownAtlas(canvas: HTMLCanvasElement, settings: CrownSetting
       context.lineTo(points[b].x, points[b].y);
       context.lineTo(points[c].x, points[c].y);
       context.fill();
-      if (!settings.birch) {
-        context.strokeStyle = context.fillStyle;
-        context.lineWidth = 1.24;
-        context.stroke();
-      }
+      context.strokeStyle = context.fillStyle;
+      context.lineWidth = 1.24;
+      context.stroke();
     }
   }
   mesh.dispose();

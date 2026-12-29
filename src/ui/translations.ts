@@ -33,7 +33,7 @@ export const translations = {
   high: { nl: 'Hoog', en: 'High' },
   resetDefaults: { nl: 'Herstel standaard', en: 'Restore defaults' },
   credits: { nl: 'Bronvermelding', en: 'Credits' },
-  creditSpruce: { nl: 'Groeivorm en naalden van de fijnspar', en: 'Growth pattern and needles of the Norway spruce' },
+  creditTrees: { nl: 'Groeivorm, blad, naalden en schors van de fijnspar en berken', en: 'Growth patterns, foliage and bark of the Norway spruce and birches' },
   creditRunnerWildlife: { nl: 'Dierenmodellen en texturen voor Bosrun, aangepast en geanimeerd voor de simulator', en: 'Forest Run wildlife meshes and textures, adapted and animated for the simulator' },
   creditTerrain: { nl: 'Overgangen tussen terreinmaterialen', en: 'Terrain material blending' },
   creditSkylight: { nl: 'Lucht bij daglicht', en: 'Daytime sky' },

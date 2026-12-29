@@ -1,6 +1,6 @@
 # Småland Bossimulator
 
-Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen van Småland. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd. De helft van de bomen is fijnspar (*Picea abies*), de rest is den en berk. De groeivorm en de naalden van de fijnspar zijn gebaseerd op [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) (MIT).
+Een first-person wandelbos van 456 × 456 meter, geïnspireerd op de bossen van Småland. Terrein, bomen en ondergroei worden per gebied en met een vaste seed opgebouwd. De helft van de bomen is fijnspar (*Picea abies*), de rest is den en berk. De groeivorm, het blad en de schors van de fijnspar en de berken zijn gebaseerd op [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) ([MIT](public/licenses/proc-three-tree.txt)).
 
 ## Starten
 

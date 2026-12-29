@@ -27,7 +27,8 @@
 import * as THREE from 'three';
 import type { AssetSettings } from '../assets/settings';
 import { randomFrom } from '../world/terrain';
-import type { Curve, makeTreeWood } from './tree-wood';
+import { atlasSize, blankAtlas, boughCell, cellSize, makeSprays, radial, shootCells, type CrownWood } from './foliage-atlas';
+import type { Curve } from './tree-wood';
 
 const TAU = Math.PI * 2;
 const goldenAngle = 2.39996;
@@ -112,25 +113,15 @@ function makeShoot(variant: number, settings: NeedleSettings) {
   return strokes;
 }
 
-const atlasSize = 1024;
-const cellSize = atlasSize / 2;
-const shootCells = 3, boughCell = 3;
-export const spruceAlphaTest = .33;
 const needleColor = new THREE.Color('#21452d'), freshColor = new THREE.Color('#5b7a3a'), twigColor = new THREE.Color('#75492e');
 
 /** Three shoots and one whole bough, painted front to back into a square atlas. */
-function paintAtlas(settings: NeedleSettings) {
-  const pixels = new Uint8Array(atlasSize * atlasSize * 4);
+export function paintSpruceAtlas(settings: NeedleSettings) {
   const depth = new Float32Array(atlasSize * atlasSize).fill(-Infinity);
   const background = needleColor.clone().convertLinearToSRGB();
   const fresh = freshColor.clone().convertLinearToSRGB();
   const wood = twigColor.clone().convertLinearToSRGB();
-  // Fill the gaps with needle color, so filtered edges do not pick up a dark outline.
-  for (let i = 0; i < pixels.length; i += 4) {
-    pixels[i] = background.r * 200;
-    pixels[i + 1] = background.g * 200;
-    pixels[i + 2] = background.b * 200;
-  }
+  const pixels = blankAtlas(background.r * 200, background.g * 200, background.b * 200);
 
   function stroke({ a, b, radius, light, needle }: Stroke, cell: number, scaleX: number, scaleY: number, needleWidth: number) {
     const x0 = cellSize * .5 + a.x * scaleX, y0 = cellSize * .005 + a.y * scaleY;
@@ -193,129 +184,12 @@ function paintAtlas(settings: NeedleSettings) {
   return pixels;
 }
 
-/** Shrinks the atlas while keeping the share of visible texels, so distant crowns stay as dense as near ones. */
-function shrinkAtlas(pixels: Uint8Array) {
-  const threshold = spruceAlphaTest * 255;
-  const levels = [{ data: pixels, width: atlasSize, height: atlasSize }];
-  const cells = [0, 1, 2, 3];
-  /** Calls back with the alpha index of every texel in one cell. */
-  const eachAlpha = (cell: number, size: number, visit: (index: number) => void) => {
-    const half = size / 2, left = cell % 2 * half, bottom = (cell >> 1) * half;
-    for (let y = bottom; y < bottom + half; y++) {
-      for (let x = left; x < left + half; x++) visit((y * size + x) * 4 + 3);
-    }
-  };
-  const coverage = (data: Uint8Array | Float32Array, cell: number, size: number, scale: number) => {
-    let visible = 0;
-    eachAlpha(cell, size, index => { if (data[index] * scale >= threshold) visible++; });
-    return visible / (size / 2) ** 2;
-  };
-  const targets = cells.map(cell => coverage(pixels, cell, atlasSize, 1));
-  let source = Float32Array.from(pixels);
-  for (let size = atlasSize / 2; size >= 1; size /= 2) {
-    const next = new Float32Array(size * size * 4);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const to = (y * size + x) * 4;
-        let weight = 0;
-        for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-          const from = ((y * 2 + oy) * size * 2 + x * 2 + ox) * 4;
-          const share = source[from + 3] + 1;
-          weight += share;
-          for (let channel = 0; channel < 3; channel++) next[to + channel] += source[from + channel] ** 2 * share;
-          next[to + 3] += source[from + 3] / 4;
-        }
-        for (let channel = 0; channel < 3; channel++) next[to + channel] = Math.sqrt(next[to + channel] / weight);
-      }
-    }
-    const data = Uint8Array.from(next);
-    if (size >= 8) {
-      // Edge smoothing thins small needles, so give the distant levels a little extra.
-      const fuller = size <= 256 ? 1.25 : 1.08;
-      for (const cell of cells) {
-        let low = .25, high = 10;
-        for (let step = 0; step < 12; step++) {
-          const middle = (low + high) / 2;
-          if (coverage(next, cell, size, middle) < targets[cell] * (cell === boughCell ? 1 : fuller)) low = middle;
-          else high = middle;
-        }
-        eachAlpha(cell, size, index => { data[index] = Math.min(255, next[index] * high); });
-      }
-    }
-    levels.push({ data, width: size, height: size });
-    source = next;
-  }
-  return levels;
-}
-
-export function makeSpruceAtlas(settings: NeedleSettings) {
-  const texture = new THREE.DataTexture(null, atlasSize, atlasSize);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = false;
-  bakeSpruceAtlas(texture, settings);
-  return texture;
-}
-
-export function bakeSpruceAtlas(texture: THREE.Texture, settings: NeedleSettings) {
-  const levels = shrinkAtlas(paintAtlas(settings));
-  (texture as THREE.DataTexture).image = levels[0];
-  texture.mipmaps = levels;
-  texture.needsUpdate = true;
-}
-
-function makeSprays() {
-  const positions: number[] = [], normals: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [];
-  return {
-    /** A card folded along its twig, with the lit face up. */
-    add(base: THREE.Vector3, heading: THREE.Vector3, across: THREE.Vector3, length: number, width: number,
-      cell: number, shade: number, fold = .22) {
-      const direction = heading.clone().normalize();
-      const side = across.clone().addScaledVector(direction, -across.dot(direction)).normalize();
-      if (!side.lengthSq()) return;
-      const normal = side.clone().cross(direction);
-      if (normal.y < 0) {
-        side.negate();
-        normal.negate();
-      }
-      const first = positions.length / 3;
-      const left = cell % 2 * .5, bottom = (cell >> 1) * .5;
-      for (let row = 0; row < 2; row++) {
-        for (let column = -1; column <= 1; column++) {
-          const point = base.clone().addScaledVector(direction, length * row)
-            .addScaledVector(side, width * .5 * column)
-            .addScaledVector(normal, (column === 0 ? 0 : -width * fold) - row * length * .06);
-          const facing = normal.clone().addScaledVector(side, column * fold * 1.6).normalize();
-          positions.push(point.x, point.y, point.z);
-          normals.push(facing.x, facing.y, facing.z);
-          const light = shade * (row ? 1.10 : .84);
-          colors.push(light, light, light);
-          uv.push(left + .002 + .496 * (column + 1) / 2, bottom + .002 + .496 * row);
-        }
-      }
-      indices.push(first, first + 1, first + 3, first + 1, first + 4, first + 3,
-        first + 1, first + 2, first + 4, first + 2, first + 5, first + 4);
-    },
-    finish() {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      geometry.setIndex(indices);
-      return geometry;
-    },
-  };
-}
-
-type Wood = ReturnType<typeof makeTreeWood>;
 type Trunk = {
   rng: () => number;
   variant: number;
   center: (height: number) => THREE.Vector3;
   radius: number;
-  bark: { wood: Wood; middle: Wood | null; distant: Wood | null; repeat: number };
+  bark: CrownWood;
 };
 
 /** Limbs carry forks to both sides. Pendent twigs with needled shoots hang from every fork. */
@@ -327,7 +201,6 @@ export function growSpruceCrown({ rng, variant, center, radius, bark }: Trunk, a
   const limbTint = (t: number) => [lerp(.80, .60, t), lerp(.74, .54, t), lerp(.68, .47, t)];
   const twigTint = () => [.58, .47, .37];
   const stemRadius = (height: number) => radius * (1 - .94 * height);
-  const radial = (angle: number) => new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
 
   const spray: typeof near.add = (...card) => { if (density > 0) near.add(...card); };
   /** Shoots alternate along a twig and one continues its axis. */
